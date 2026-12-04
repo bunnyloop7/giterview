@@ -281,6 +281,8 @@ UNSAFE_PATH_CHAR_RE = re.compile(r"[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\
 
 # `scheme://userinfo@` inside URLs or free text (git error messages echo URLs).
 URL_USERINFO_RE = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/\s@]+@")
+# Query strings of URLs in free text (for example ?token=... or signed-URL parameters).
+URL_QUERY_RE = re.compile(r"""(?i)\b([a-z][a-z0-9+.-]*://[^\s?#'"<>]*)[?][^\s#'"<>]+""")
 
 COMMIT_REF_RE = re.compile(r"^[0-9a-fA-F]{4,64}$")
 
@@ -355,8 +357,9 @@ def sanitize_path(text: Any, max_len: int = 300) -> str:
 
 
 def redact_secrets(text: str) -> str:
-    """Mask `scheme://user:token@` credentials anywhere in free text (e.g. git stderr)."""
-    return URL_USERINFO_RE.sub(r"\1***@", text or "")
+    """Mask `scheme://user:token@` credentials and URL query strings in free text (e.g. git stderr)."""
+    masked = URL_USERINFO_RE.sub(r"\1***@", text or "")
+    return URL_QUERY_RE.sub(r"\1?***", masked)
 
 
 def redact_url(url: Optional[str]) -> Optional[str]:

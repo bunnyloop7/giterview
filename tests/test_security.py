@@ -85,7 +85,8 @@ class GitFixture:
     def marker_script(self, name: str, log: pathlib.Path) -> pathlib.Path:
         """A `#!/bin/sh` program that only appends one line to `log` (Git for Windows runs these too)."""
         script = self.base / name
-        script.write_text(f'#!/bin/sh\necho "$0 $*" >> "{log.as_posix()}"\nexit 1\n', encoding="utf-8", newline="\n")
+        # write_bytes keeps LF line endings on Windows (write_text(newline=) needs Python 3.10+).
+        script.write_bytes(f'#!/bin/sh\necho "$0 $*" >> "{log.as_posix()}"\nexit 1\n'.encode("utf-8"))
         script.chmod(0o755)
         return script
 
@@ -319,6 +320,10 @@ class TestOutputAndWriteSafety(unittest.TestCase):
         self.assertEqual(analyze_repo.redact_url("git@github.com:o/r.git"), "git@github.com:o/r.git")
         self.assertEqual(analyze_repo.redact_url("https://github.com/o/r?token=SECRET"), "https://github.com/o/r?***")
         self.assertNotIn("SECRET", analyze_repo.redact_secrets("fatal: unable to access 'https://u:SECRET@host/x/'"))
+        self.assertEqual(
+            analyze_repo.redact_secrets("fatal: unable to access 'https://host/x.git?token=SECRET&a=b': refused"),
+            "fatal: unable to access 'https://host/x.git?***': refused",
+        )
 
         with tempfile.TemporaryDirectory() as tmp:
             url = "https://alice:FAKE_TOKEN_123@127.0.0.1:9/none.git"
