@@ -8,7 +8,7 @@
     "node": ">=18"
   },
   "bin": {
-    "giterview": "./bin/giterview.mjs"
+    "giterview": "bin/giterview.mjs"
   },
   "files": [
     "bin/",
