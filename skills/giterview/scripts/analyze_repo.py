@@ -18,11 +18,16 @@ import hashlib
 import json
 import os
 import pathlib
+import posixpath
 import re
 import secrets
+import shutil
+import stat
 import subprocess
 import sys
+import time
 import urllib.parse
+import warnings
 import xml.etree.ElementTree as ET
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
@@ -482,6 +487,8 @@ def run_git(
     cmd: List[str] = [git_exe]
     for item in GIT_HARDENING_CONFIG:
         cmd.extend(["-c", item])
+    # Print non-ASCII paths verbatim (not octal-escaped) so they match the work tree.
+    cmd.extend(["-c", "core.quotePath=false"])
     if not network:
         cmd.extend(["-c", "protocol.allow=never"])
     cmd.extend(args)
@@ -508,6 +515,59 @@ def run_git(
         return subprocess.CompletedProcess(cmd, 127, "", f"failed to start git: {exc}")
 
 
+def _remove_tree(path: pathlib.Path) -> None:
+    """Best-effort removal of a directory this script created (Git marks object files read-only)."""
+
+    def make_writable_and_retry(func: Any, failed_path: str, _exc: Any) -> None:
+        try:
+            os.chmod(failed_path, stat.S_IWRITE)
+            func(failed_path)
+        except OSError:
+            pass
+
+    if not (path.exists() or _is_link(path)):
+        return
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(path, onexc=make_writable_and_retry)
+    else:
+        shutil.rmtree(path, onerror=make_writable_and_retry)
+
+
+def _clone_into(clone_source: str, dest: pathlib.Path, display_url: Optional[str]) -> List[str]:
+    """Clone into a temporary sibling directory and move it to ``dest`` only after success.
+
+    A failed, timed-out, or interrupted clone therefore never leaves a half-populated ``dest``
+    that later runs for the same URL would mistake for a usable repository.
+    """
+    notes: List[str] = []
+    tmp_dest = dest.with_name(f".{dest.name}.tmp-{secrets.token_hex(4)}")
+    try:
+        res = run_git(["clone", "--filter=blob:none", "--", clone_source, str(tmp_dest)], network=True)
+        ok, error = res.returncode == 0, res.stderr
+        if not ok and res.returncode not in (124, 127):
+            # Retry without a filter; a timed-out clone or a missing git would not fare better.
+            _remove_tree(tmp_dest)
+            fallback = run_git(["clone", "--", clone_source, str(tmp_dest)], network=True)
+            ok, error = fallback.returncode == 0, fallback.stderr or error
+            if ok:
+                notes.append("partial clone unsupported by remote; fell back to standard clone")
+        if not ok:
+            detail = redact_secrets(error or "unknown git clone error")
+            raise RuntimeError(f"Failed to clone {display_url}: {sanitize_text(detail, 240)}")
+        for attempt in range(5):
+            try:
+                os.replace(tmp_dest, dest)
+                break
+            except PermissionError:
+                # Windows refuses to rename a directory while a scanner still holds a new file open.
+                if os.name != "nt" or attempt == 4:
+                    raise
+                time.sleep(0.2 * (attempt + 1))
+    finally:
+        _remove_tree(tmp_dest)
+    return notes
+
+
 def resolve_target(
     target: str,
     clone_dir: Optional[str] = None,
@@ -521,6 +581,10 @@ def resolve_target(
     if is_git_url(target):
         source_url = target
         display_url = redact_url(source_url)
+        if find_executable("git") is None:
+            raise RuntimeError(
+                f"Git is required to clone or update {display_url}, but no git executable was found on PATH"
+            )
         base_dir = pathlib.Path(clone_dir).expanduser() if clone_dir else default_clone_base_dir()
         base_dir.mkdir(parents=True, exist_ok=True)
         dest = base_dir / clone_slug_for_url(source_url)
@@ -537,15 +601,12 @@ def resolve_target(
                     detail = redact_secrets(res.stderr or res.stdout)
                     notes.append(f"git pull skipped/failed: {sanitize_text(detail, 120)}")
         else:
-            if dest.exists():
-                raise RuntimeError(f"Clone destination exists but is not a Git repository: {dest}")
-            res = run_git(["clone", "--filter=blob:none", "--", clone_source, str(dest)], network=True)
-            if res.returncode != 0:
-                res_fallback = run_git(["clone", "--", clone_source, str(dest)], network=True)
-                if res_fallback.returncode != 0:
-                    detail = redact_secrets(res_fallback.stderr or res.stderr or "unknown git clone error")
-                    raise RuntimeError(f"Failed to clone {display_url}: {sanitize_text(detail, 240)}")
-                notes.append("partial clone unsupported by remote; fell back to standard clone")
+            if dest.exists() or _is_link(dest):
+                raise RuntimeError(
+                    f"Clone destination exists but is not a Git repository: {dest} "
+                    "(remove it, or pass --clone-dir to use another location)"
+                )
+            notes.extend(_clone_into(clone_source, dest, display_url))
         return dest.resolve(), display_url, notes
 
     local_path = pathlib.Path(target).expanduser().resolve()
@@ -1021,23 +1082,37 @@ def extract_git_history(
 
     partial_fast = is_partial_clone(repo_root)
 
-    # Initial (oldest) commits (commit-only, zero blob fetches)
-    init_res = run_git(["log", "--reverse", "--max-count=5", "--format=%h%x1f%cs%x1f%s"], cwd=repo_root)
+    # Initial (oldest) commits (commit-only, zero blob fetches). Git applies --max-count before
+    # --reverse, so count the history and skip to its last five commits explicitly.
     initial_commits: List[Dict[str, str]] = []
-    if init_res.returncode == 0:
-        for line in init_res.stdout.splitlines():
-            parts = line.split("\x1f")
-            if len(parts) == 3:
-                initial_commits.append(
-                    {"sha": parts[0], "date": parts[1], "subject": sanitize_text(parts[2], 140)}
-                )
+    count_res = run_git(["rev-list", "--count", "HEAD"], cwd=repo_root)
+    total_commits = int(count_res.stdout.strip()) if count_res.stdout.strip().isdigit() else 0
+    if count_res.returncode == 0 and total_commits > 0:
+        init_res = run_git(
+            [
+                "log",
+                f"--skip={max(0, total_commits - 5)}",
+                "--max-count=5",
+                "--reverse",
+                "--format=%h%x1f%cs%x1f%s",
+            ],
+            cwd=repo_root,
+        )
+        if init_res.returncode == 0:
+            for line in init_res.stdout.splitlines():
+                parts = line.split("\x1f")
+                if len(parts) == 3:
+                    initial_commits.append(
+                        {"sha": parts[0], "date": parts[1], "subject": sanitize_text(parts[2], 140)}
+                    )
 
     architecture_commits: List[Dict[str, Any]] = []
     large_candidates: List[Dict[str, Any]] = []
     total_sampled = 0
 
     if partial_fast:
-        # Tree-only --name-only avoids downloading historical blobs from promisor remotes.
+        # Tree-only --name-only avoids downloading historical blobs from promisor remotes;
+        # --no-renames matters too, because rename detection compares blob contents.
         log_res = run_git(
             [
                 "log",
@@ -1045,6 +1120,7 @@ def extract_git_history(
                 "--max-count=300",
                 "--no-textconv",
                 "--no-ext-diff",
+                "--no-renames",
                 "--name-only",
                 "--format=@@@%h%x1f%cs%x1f%s",
             ],
@@ -1136,7 +1212,16 @@ def extract_git_history(
 
     # Hot files across up to 400 recent non-merge commits (tree-only, zero blob fetches)
     hot_res = run_git(
-        ["log", "--no-merges", "--max-count=400", "--no-textconv", "--no-ext-diff", "--name-only", "--pretty=format:"],
+        [
+            "log",
+            "--no-merges",
+            "--max-count=400",
+            "--no-textconv",
+            "--no-ext-diff",
+            "--no-renames",
+            "--name-only",
+            "--pretty=format:",
+        ],
         cwd=repo_root,
     )
     hot_counts: collections.Counter[str] = collections.Counter()
@@ -1202,9 +1287,11 @@ def _extract_package_json_exports(exports_val: Any) -> List[str]:
 def extract_dependencies_and_manifest_entrypoints(
     repo_root: pathlib.Path,
     manifest_paths: List[pathlib.Path],
+    notes: Optional[List[str]] = None,
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, str]], Optional[str]]:
     """Extract external dependencies, manifest-declared entrypoints, and Go module path."""
     deps: List[Dict[str, Any]] = []
+    failed: List[str] = []
     seen_deps: Set[Tuple[str, str]] = set()
     entrypoints: List[Dict[str, str]] = []
     go_module_path: Optional[str] = None
@@ -1220,213 +1307,221 @@ def extract_dependencies_and_manifest_entrypoints(
 
     for path in sorted(manifest_paths, key=lambda p: (len(p.relative_to(repo_root).parts), p.as_posix())):
         rel = path.relative_to(repo_root).as_posix()
-        lower = path.name.lower()
-        text = read_text_safely(path, max_bytes=128 * 1024, repo_root=repo_root)
-        if not text:
-            continue
-
-        if lower == "package.json":
-            try:
-                data = json.loads(text)
-            except json.JSONDecodeError:
+        try:
+            lower = path.name.lower()
+            text = read_text_safely(path, max_bytes=128 * 1024, repo_root=repo_root)
+            if not text:
                 continue
-            if isinstance(data, dict):
-                for section in ("dependencies", "peerDependencies"):
-                    sec = data.get(section)
-                    if isinstance(sec, dict):
-                        for pkg in sorted(sec.keys()):
-                            add_dep("npm", pkg, rel)
-                for field in ("main", "module"):
-                    val = data.get(field)
-                    if isinstance(val, str) and val.strip():
-                        entrypoints.append({"path": sanitize_text(val, 120), "reason": f"package.json:{field}"})
-                for exp_path in _extract_package_json_exports(data.get("exports")):
-                    entrypoints.append({"path": sanitize_text(exp_path, 120), "reason": "package.json:exports"})
-                bin_field = data.get("bin")
-                if isinstance(bin_field, str):
-                    entrypoints.append({"path": sanitize_text(bin_field, 120), "reason": "package.json:bin"})
-                elif isinstance(bin_field, dict):
-                    for k, v in list(bin_field.items())[:5]:
-                        if isinstance(v, str):
+
+            if lower == "package.json":
+                try:
+                    data = json.loads(text)
+                except (ValueError, RecursionError):
+                    continue
+                if isinstance(data, dict):
+                    for section in ("dependencies", "peerDependencies"):
+                        sec = data.get(section)
+                        if isinstance(sec, dict):
+                            for pkg in sorted(sec.keys()):
+                                add_dep("npm", pkg, rel)
+                    for field in ("main", "module"):
+                        val = data.get(field)
+                        if isinstance(val, str) and val.strip():
+                            entrypoints.append({"path": sanitize_text(val, 120), "reason": f"package.json:{field}"})
+                    for exp_path in _extract_package_json_exports(data.get("exports")):
+                        entrypoints.append({"path": sanitize_text(exp_path, 120), "reason": "package.json:exports"})
+                    bin_field = data.get("bin")
+                    if isinstance(bin_field, str):
+                        entrypoints.append({"path": sanitize_text(bin_field, 120), "reason": "package.json:bin"})
+                    elif isinstance(bin_field, dict):
+                        for k, v in list(bin_field.items())[:5]:
+                            if isinstance(v, str):
+                                entrypoints.append(
+                                    {"path": sanitize_text(v, 120), "reason": f"package.json:bin.{sanitize_text(str(k), 40)}"}
+                                )
+
+            elif lower == "pyproject.toml":
+                parsed_ok = False
+                if tomllib is not None:
+                    try:
+                        data = tomllib.loads(text)
+                        parsed_ok = isinstance(data, dict)
+                    except Exception:
+                        data = {}
+                    if parsed_ok:
+                        proj = data.get("project")
+                        if isinstance(proj, dict):
+                            for item in proj.get("dependencies", []) or []:
+                                if isinstance(item, str):
+                                    pkg = _extract_pkg_name_from_pep508(item)
+                                    if pkg and pkg.lower() != "python":
+                                        add_dep("python", pkg, rel)
+                            scripts = proj.get("scripts")
+                            if isinstance(scripts, dict):
+                                for k, v in list(scripts.items())[:8]:
+                                    if isinstance(v, str):
+                                        entrypoints.append(
+                                            {
+                                                "path": sanitize_text(v, 120),
+                                                "reason": f"pyproject.toml:script.{sanitize_text(str(k), 40)}",
+                                            }
+                                        )
+                        poetry = (data.get("tool") or {}).get("poetry") if isinstance(data.get("tool"), dict) else None
+                        if isinstance(poetry, dict):
+                            pdeps = poetry.get("dependencies")
+                            if isinstance(pdeps, dict):
+                                for pkg in pdeps.keys():
+                                    if str(pkg).lower() != "python":
+                                        add_dep("python", str(pkg), rel)
+                            pscripts = poetry.get("scripts")
+                            if isinstance(pscripts, dict):
+                                for k, v in list(pscripts.items())[:8]:
+                                    if isinstance(v, str):
+                                        entrypoints.append(
+                                            {
+                                                "path": sanitize_text(v, 120),
+                                                "reason": f"pyproject.toml:script.{sanitize_text(str(k), 40)}",
+                                            }
+                                        )
+                if not parsed_ok:
+                    in_deps_list = False
+                    in_poetry_deps = False
+                    in_scripts = False
+                    for line in text.splitlines():
+                        stripped = line.strip()
+                        if stripped.startswith("[") and stripped.endswith("]"):
+                            sec_name = stripped.strip("[]").strip()
+                            in_deps_list = False
+                            in_poetry_deps = sec_name == "tool.poetry.dependencies"
+                            in_scripts = sec_name in {"project.scripts", "tool.poetry.scripts"}
+                            continue
+                        if re.match(r"^dependencies\s*=\s*\[", stripped):
+                            in_deps_list = True
+                        if in_deps_list:
+                            for m in re.finditer(r'["\']([A-Za-z0-9_.-]+)', stripped):
+                                pkg = m.group(1)
+                                if pkg.lower() != "python":
+                                    add_dep("python", pkg, rel)
+                            # Only close list when ']' appears outside quotes (end of list).
+                            no_quoted = re.sub(r'["\'][^"\']*["\']', "", stripped)
+                            if "]" in no_quoted:
+                                in_deps_list = False
+                        elif in_poetry_deps and "=" in stripped and not stripped.startswith("#"):
+                            pkg = stripped.split("=", 1)[0].strip().strip('"\'')
+                            if pkg and pkg.lower() != "python":
+                                add_dep("python", pkg, rel)
+                        elif in_scripts and "=" in stripped and not stripped.startswith("#"):
+                            k, v = stripped.split("=", 1)
                             entrypoints.append(
-                                {"path": sanitize_text(v, 120), "reason": f"package.json:bin.{sanitize_text(str(k), 40)}"}
+                                {
+                                    "path": sanitize_text(v.strip().strip('"\''), 120),
+                                    "reason": f"pyproject.toml:script.{sanitize_text(k.strip(), 40)}",
+                                }
                             )
 
-        elif lower == "pyproject.toml":
-            parsed_ok = False
-            if tomllib is not None:
-                try:
-                    data = tomllib.loads(text)
-                    parsed_ok = isinstance(data, dict)
-                except Exception:
-                    data = {}
-                if parsed_ok:
-                    proj = data.get("project")
-                    if isinstance(proj, dict):
-                        for item in proj.get("dependencies", []) or []:
-                            if isinstance(item, str):
-                                pkg = _extract_pkg_name_from_pep508(item)
-                                if pkg and pkg.lower() != "python":
-                                    add_dep("python", pkg, rel)
-                        scripts = proj.get("scripts")
-                        if isinstance(scripts, dict):
-                            for k, v in list(scripts.items())[:8]:
-                                if isinstance(v, str):
-                                    entrypoints.append(
-                                        {
-                                            "path": sanitize_text(v, 120),
-                                            "reason": f"pyproject.toml:script.{sanitize_text(str(k), 40)}",
-                                        }
-                                    )
-                    poetry = (data.get("tool") or {}).get("poetry") if isinstance(data.get("tool"), dict) else None
-                    if isinstance(poetry, dict):
-                        pdeps = poetry.get("dependencies")
-                        if isinstance(pdeps, dict):
-                            for pkg in pdeps.keys():
-                                if str(pkg).lower() != "python":
-                                    add_dep("python", str(pkg), rel)
-                        pscripts = poetry.get("scripts")
-                        if isinstance(pscripts, dict):
-                            for k, v in list(pscripts.items())[:8]:
-                                if isinstance(v, str):
-                                    entrypoints.append(
-                                        {
-                                            "path": sanitize_text(v, 120),
-                                            "reason": f"pyproject.toml:script.{sanitize_text(str(k), 40)}",
-                                        }
-                                    )
-            if not parsed_ok:
-                in_deps_list = False
-                in_poetry_deps = False
-                in_scripts = False
+            elif lower.startswith("requirements") and lower.endswith(".txt"):
                 for line in text.splitlines():
                     stripped = line.strip()
-                    if stripped.startswith("[") and stripped.endswith("]"):
-                        sec_name = stripped.strip("[]").strip()
-                        in_deps_list = False
-                        in_poetry_deps = sec_name == "tool.poetry.dependencies"
-                        in_scripts = sec_name in {"project.scripts", "tool.poetry.scripts"}
+                    if not stripped or stripped.startswith(("#", "-")):
                         continue
-                    if re.match(r"^dependencies\s*=\s*\[", stripped):
-                        in_deps_list = True
-                    if in_deps_list:
-                        for m in re.finditer(r'["\']([A-Za-z0-9_.-]+)', stripped):
-                            pkg = m.group(1)
-                            if pkg.lower() != "python":
-                                add_dep("python", pkg, rel)
-                        # Only close list when ']' appears outside quotes (end of list).
-                        no_quoted = re.sub(r'["\'][^"\']*["\']', "", stripped)
-                        if "]" in no_quoted:
-                            in_deps_list = False
-                    elif in_poetry_deps and "=" in stripped and not stripped.startswith("#"):
-                        pkg = stripped.split("=", 1)[0].strip().strip('"\'')
-                        if pkg and pkg.lower() != "python":
-                            add_dep("python", pkg, rel)
-                    elif in_scripts and "=" in stripped and not stripped.startswith("#"):
-                        k, v = stripped.split("=", 1)
-                        entrypoints.append(
-                            {
-                                "path": sanitize_text(v.strip().strip('"\''), 120),
-                                "reason": f"pyproject.toml:script.{sanitize_text(k.strip(), 40)}",
-                            }
-                        )
+                    pkg = _extract_pkg_name_from_pep508(stripped)
+                    if pkg:
+                        add_dep("python", pkg, rel)
 
-        elif lower.startswith("requirements") and lower.endswith(".txt"):
-            for line in text.splitlines():
-                stripped = line.strip()
-                if not stripped or stripped.startswith(("#", "-")):
+            elif lower == "go.mod":
+                in_require = False
+                for line in text.splitlines():
+                    stripped = line.strip()
+                    if stripped.startswith("module "):
+                        mod = stripped.split(None, 1)[1].strip()
+                        if go_module_path is None:
+                            go_module_path = mod
+                    elif stripped.startswith("require ("):
+                        in_require = True
+                    elif in_require and stripped == ")":
+                        in_require = False
+                    elif in_require or stripped.startswith("require "):
+                        body = stripped[len("require ") :].strip() if stripped.startswith("require ") else stripped
+                        if "// indirect" in body or not body or body.startswith("//"):
+                            continue
+                        pkg = body.split()[0]
+                        add_dep("go", pkg, rel)
+
+            elif lower == "cargo.toml":
+                parsed_ok = False
+                if tomllib is not None:
+                    try:
+                        data = tomllib.loads(text)
+                        parsed_ok = isinstance(data, dict)
+                    except Exception:
+                        data = {}
+                    if parsed_ok:
+                        for dep_dict in (
+                            data.get("dependencies"),
+                            (data.get("workspace") or {}).get("dependencies")
+                            if isinstance(data.get("workspace"), dict)
+                            else None,
+                        ):
+                            if isinstance(dep_dict, dict):
+                                for pkg in dep_dict.keys():
+                                    add_dep("cargo", str(pkg), rel)
+                        bins = data.get("bin")
+                        if isinstance(bins, list):
+                            for b in bins[:8]:
+                                if isinstance(b, dict) and isinstance(b.get("path"), str):
+                                    entrypoints.append(
+                                        {"path": sanitize_text(b["path"], 120), "reason": "Cargo.toml:[[bin]]"}
+                                    )
+                if not parsed_ok:
+                    section = ""
+                    for line in text.splitlines():
+                        stripped = line.strip()
+                        if stripped.startswith("["):
+                            section = stripped.strip("[]").strip()
+                            continue
+                        if section in {"dependencies", "workspace.dependencies"} and "=" in stripped and not stripped.startswith("#"):
+                            pkg = stripped.split("=", 1)[0].strip().strip('"\'')
+                            add_dep("cargo", pkg, rel)
+                        elif section == "bin" and stripped.startswith("path") and "=" in stripped:
+                            val = stripped.split("=", 1)[1].strip().strip('"\'')
+                            entrypoints.append({"path": sanitize_text(val, 120), "reason": "Cargo.toml:[[bin]]"})
+
+            elif lower == "pom.xml":
+                try:
+                    root = ET.fromstring(text)
+                except ET.ParseError:
                     continue
-                pkg = _extract_pkg_name_from_pep508(stripped)
-                if pkg:
-                    add_dep("python", pkg, rel)
+                for dep_el in root.iter():
+                    if dep_el.tag.endswith("dependency"):
+                        gid = aid = ""
+                        for child in dep_el:
+                            if child.tag.endswith("groupId") and child.text:
+                                gid = child.text.strip()
+                            elif child.tag.endswith("artifactId") and child.text:
+                                aid = child.text.strip()
+                        if aid:
+                            add_dep("maven", f"{gid}:{aid}" if gid else aid, rel)
 
-        elif lower == "go.mod":
-            in_require = False
-            for line in text.splitlines():
-                stripped = line.strip()
-                if stripped.startswith("module "):
-                    mod = stripped.split(None, 1)[1].strip()
-                    if go_module_path is None:
-                        go_module_path = mod
-                elif stripped.startswith("require ("):
-                    in_require = True
-                elif in_require and stripped == ")":
-                    in_require = False
-                elif in_require or stripped.startswith("require "):
-                    body = stripped[len("require ") :].strip() if stripped.startswith("require ") else stripped
-                    if "// indirect" in body or not body or body.startswith("//"):
-                        continue
-                    pkg = body.split()[0]
-                    add_dep("go", pkg, rel)
+            elif lower in {"build.gradle", "build.gradle.kts"}:
+                for m in re.finditer(
+                    r'(?:implementation|api|compileOnly|runtimeOnly)\s*\(?\s*["\']([^"\']+)["\']',
+                    text,
+                ):
+                    coord = m.group(1)
+                    parts = coord.split(":")
+                    name = ":".join(parts[:2]) if len(parts) >= 2 else coord
+                    add_dep("gradle", name, rel)
 
-        elif lower == "cargo.toml":
-            parsed_ok = False
-            if tomllib is not None:
-                try:
-                    data = tomllib.loads(text)
-                    parsed_ok = isinstance(data, dict)
-                except Exception:
-                    data = {}
-                if parsed_ok:
-                    for dep_dict in (
-                        data.get("dependencies"),
-                        (data.get("workspace") or {}).get("dependencies")
-                        if isinstance(data.get("workspace"), dict)
-                        else None,
-                    ):
-                        if isinstance(dep_dict, dict):
-                            for pkg in dep_dict.keys():
-                                add_dep("cargo", str(pkg), rel)
-                    bins = data.get("bin")
-                    if isinstance(bins, list):
-                        for b in bins[:8]:
-                            if isinstance(b, dict) and isinstance(b.get("path"), str):
-                                entrypoints.append(
-                                    {"path": sanitize_text(b["path"], 120), "reason": "Cargo.toml:[[bin]]"}
-                                )
-            if not parsed_ok:
-                section = ""
-                for line in text.splitlines():
-                    stripped = line.strip()
-                    if stripped.startswith("["):
-                        section = stripped.strip("[]").strip()
-                        continue
-                    if section in {"dependencies", "workspace.dependencies"} and "=" in stripped and not stripped.startswith("#"):
-                        pkg = stripped.split("=", 1)[0].strip().strip('"\'')
-                        add_dep("cargo", pkg, rel)
-                    elif section == "bin" and stripped.startswith("path") and "=" in stripped:
-                        val = stripped.split("=", 1)[1].strip().strip('"\'')
-                        entrypoints.append({"path": sanitize_text(val, 120), "reason": "Cargo.toml:[[bin]]"})
+            elif lower == "cmakelists.txt":
+                for m in re.finditer(r"find_package\s*\(\s*([A-Za-z0-9_+-]+)", text, re.IGNORECASE):
+                    add_dep("cmake", m.group(1), rel)
+        except Exception:
+            # One malformed or hostile manifest must not abort the whole analysis.
+            failed.append(rel)
 
-        elif lower == "pom.xml":
-            try:
-                root = ET.fromstring(text)
-            except ET.ParseError:
-                continue
-            for dep_el in root.iter():
-                if dep_el.tag.endswith("dependency"):
-                    gid = aid = ""
-                    for child in dep_el:
-                        if child.tag.endswith("groupId") and child.text:
-                            gid = child.text.strip()
-                        elif child.tag.endswith("artifactId") and child.text:
-                            aid = child.text.strip()
-                    if aid:
-                        add_dep("maven", f"{gid}:{aid}" if gid else aid, rel)
-
-        elif lower in {"build.gradle", "build.gradle.kts"}:
-            for m in re.finditer(
-                r'(?:implementation|api|compileOnly|runtimeOnly)\s*\(?\s*["\']([^"\']+)["\']',
-                text,
-            ):
-                coord = m.group(1)
-                parts = coord.split(":")
-                name = ":".join(parts[:2]) if len(parts) >= 2 else coord
-                add_dep("gradle", name, rel)
-
-        elif lower == "cmakelists.txt":
-            for m in re.finditer(r"find_package\s*\(\s*([A-Za-z0-9_+-]+)", text, re.IGNORECASE):
-                add_dep("cmake", m.group(1), rel)
+    if failed and notes is not None:
+        shown = ", ".join(sanitize_path(r, 80) for r in failed[:5])
+        notes.append(f"skipped {len(failed)} manifest(s) that could not be parsed: {shown}")
 
     return deps, entrypoints, go_module_path
 
@@ -1441,7 +1536,9 @@ def detect_entrypoints(
     seen: Set[str] = set()
 
     def add(path_str: str, reason: str) -> None:
-        key = path_str.lstrip("./")
+        key = path_str
+        while key.startswith("./"):  # not lstrip("./"), which would also eat ".output/" -> "output/"
+            key = key[2:]
         if key not in seen and len(results) < 15:
             seen.add(key)
             results.append({"path": sanitize_path(key), "reason": reason})
@@ -1495,8 +1592,9 @@ def _build_file_lookup(repo_root: pathlib.Path, source_files: List[pathlib.Path]
 
 def _resolve_relative(base_rel: str, spec: str, lookup: Dict[str, str]) -> Optional[str]:
     base_dir = pathlib.PurePosixPath(base_rel).parent
-    joined = pathlib.PurePosixPath(os.path.normpath(str(base_dir / spec)).replace("\\", "/")).as_posix()
-    joined = joined.lstrip("./")
+    joined = posixpath.normpath((base_dir / spec).as_posix())
+    if joined == ".." or joined.startswith(("../", "/")):
+        return None  # points outside the repository root
     if joined in lookup:
         return lookup[joined]
     for ext in (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py", ".rs", ".h", ".hpp", ".c", ".cpp"):
@@ -1531,7 +1629,10 @@ def _parse_python_imports(text: str, rel: str, lookup: Dict[str, str], py_module
         return None
 
     try:
-        tree = ast.parse(text)
+        with warnings.catch_warnings():
+            # Target files may trigger SyntaxWarning/DeprecationWarning; they are not our output.
+            warnings.simplefilter("ignore")
+            tree = ast.parse(text)
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
@@ -1549,7 +1650,8 @@ def _parse_python_imports(text: str, rel: str, lookup: Dict[str, str], py_module
                         sub_hit = resolve_module(sub, node.level or 0)
                         if sub_hit:
                             targets.add(sub_hit)
-    except SyntaxError:
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        # Invalid source, NUL bytes (ValueError before 3.12), or parser depth/size limits.
         for m in re.finditer(r"^\s*(?:from|import)\s+([A-Za-z0-9_.]+)", text, re.MULTILINE):
             hit = resolve_module(m.group(1), 0)
             if hit:
@@ -1653,6 +1755,7 @@ def build_import_graph(
     repo_root: pathlib.Path,
     source_files: List[pathlib.Path],
     go_module_path: Optional[str],
+    notes: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """Construct internal module dependency graph across multiple languages."""
     lookup = _build_file_lookup(repo_root, source_files)
@@ -1687,6 +1790,7 @@ def build_import_graph(
     out_degree: collections.Counter[str] = collections.Counter()
     edges: List[Tuple[str, str]] = []
     seen_edges: Set[Tuple[str, str]] = set()
+    failed: List[str] = []
 
     for p in source_files:
         rel = p.relative_to(repo_root).as_posix()
@@ -1696,18 +1800,23 @@ def build_import_graph(
             continue
 
         targets: Set[str] = set()
-        if ext == ".py":
-            targets = _parse_python_imports(text, rel, lookup, py_module_map)
-        elif ext in {".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx"}:
-            targets = _parse_jsts_imports(text, rel, lookup)
-        elif ext == ".go":
-            targets = _parse_go_imports(text, go_module_path, go_pkg_dirs)
-        elif ext == ".rs":
-            targets = _parse_rust_imports(text, rel, lookup)
-        elif ext in {".java", ".kt"}:
-            targets = _parse_jvm_imports(text, jvm_class_map)
-        elif ext in {".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx"}:
-            targets = _parse_cpp_imports(text, rel, lookup)
+        try:
+            if ext == ".py":
+                targets = _parse_python_imports(text, rel, lookup, py_module_map)
+            elif ext in {".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx"}:
+                targets = _parse_jsts_imports(text, rel, lookup)
+            elif ext == ".go":
+                targets = _parse_go_imports(text, go_module_path, go_pkg_dirs)
+            elif ext == ".rs":
+                targets = _parse_rust_imports(text, rel, lookup)
+            elif ext in {".java", ".kt"}:
+                targets = _parse_jvm_imports(text, jvm_class_map)
+            elif ext in {".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx"}:
+                targets = _parse_cpp_imports(text, rel, lookup)
+        except Exception:
+            # One pathological source file must not abort the whole analysis.
+            failed.append(rel)
+            continue
 
         for tgt in sorted(targets):
             if tgt == rel:
@@ -1718,6 +1827,10 @@ def build_import_graph(
                 edges.append(edge)
                 out_degree[rel] += 1
                 in_degree[tgt] += 1
+
+    if failed and notes is not None:
+        shown = ", ".join(sanitize_path(r, 80) for r in failed[:5])
+        notes.append(f"import parsing skipped {len(failed)} file(s) that could not be parsed: {shown}")
 
     ranked_edges = sorted(
         edges,
@@ -1747,6 +1860,8 @@ def analyze_repository(
     resolved_path, source_url, notes = resolve_target(target, clone_dir=clone_dir, no_pull=no_pull)
     is_git, git_root = check_git_repo(resolved_path)
     repo_root = git_root if is_git else resolved_path
+    if not is_git and find_executable("git") is None:
+        notes.append("git executable not found on PATH; analyzed as a plain folder without Git history")
 
     exclude_registered = False
     if ensure_exclude and is_git:
@@ -1807,10 +1922,10 @@ def analyze_repository(
     docs = extract_design_docs(repo_root, scan["design_doc_paths"])
     history = extract_git_history(repo_root, is_git, branch=branch, head_commit=head_commit)
     deps, manifest_eps, go_mod = extract_dependencies_and_manifest_entrypoints(
-        repo_root, scan["manifest_paths"]
+        repo_root, scan["manifest_paths"], notes=notes
     )
     entrypoints = detect_entrypoints(repo_root, scan["source_files"], manifest_eps)
-    graph = build_import_graph(repo_root, scan["source_files"], go_mod)
+    graph = build_import_graph(repo_root, scan["source_files"], go_mod, notes=notes)
 
     total_lang_files = sum(scan["language_counts"].values()) or 1
     languages = [
@@ -2129,6 +2244,8 @@ def show_commit(
     resolved_path, source_url, notes = resolve_target(target, clone_dir=clone_dir, no_pull=True)
     is_git, repo_root = check_git_repo(resolved_path)
     if not is_git:
+        if find_executable("git") is None:
+            raise RuntimeError("--show-commit requires Git, but no git executable was found on PATH")
         raise RuntimeError("--show-commit requires a Git repository")
 
     rev_res = run_git(["rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}"], cwd=repo_root)
