@@ -3,17 +3,24 @@
 
 Supports Antigravity, Claude Code, OpenAI Codex, OpenCode, Grok Build, and the
 universal ~/.agents/skills path using only the Python standard library.
+
+Copied installs carry a `.giterview-version` marker (name, version, content digest).
+Re-running the installer upgrades a copy whose files still match its marker, and leaves
+locally modified or unrecognized copies alone unless --force is given. bin/giterview.mjs
+implements the same marker format and digest.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import os
 import pathlib
+import re
 import shutil
-import subprocess
 import sys
-from typing import Dict, List, Optional, Sequence
+from typing import Dict, List, Optional, Sequence, Tuple
 
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
@@ -39,9 +46,28 @@ def default_agent_targets(home: Optional[pathlib.Path] = None) -> Dict[str, path
 
 PRIMARY_AGENTS = ("antigravity", "claude", "codex", "opencode", "grok")
 
+MARKER_NAME = ".giterview-version"
+_EXCLUDED_DIR_NAMES = frozenset({"__pycache__"})
+_EXCLUDED_FILE_SUFFIXES = (".pyc",)
+
+# Content digests of releases published before install markers existed. A copied install
+# whose files still match one of these is treated like a marked, unmodified install.
+LEGACY_RELEASE_DIGESTS: Dict[str, str] = {
+    "sha256:118beea60e52b50e59332555ec52a04e94a67f2068b47e02d4f707a51fb9080b": "0.1.0",
+}
+
 
 def repo_skill_source() -> pathlib.Path:
     return (pathlib.Path(__file__).resolve().parent.parent / "skills" / SKILL_NAME).resolve()
+
+
+def package_version() -> str:
+    try:
+        data = json.loads((pathlib.Path(__file__).resolve().parent.parent / "package.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return "0.0.0"
+    version = data.get("version") if isinstance(data, dict) else None
+    return version if isinstance(version, str) and version else "0.0.0"
 
 
 def _is_link_or_junction(path: pathlib.Path) -> bool:
@@ -64,8 +90,106 @@ def _is_link_or_junction(path: pathlib.Path) -> bool:
     return False
 
 
+def _create_junction(source: pathlib.Path, dest: pathlib.Path) -> bool:
+    """Create a Windows directory junction without a shell or PATH lookup.
+
+    Junctions need no Administrator rights or Developer Mode. Calling the API directly (instead
+    of `cmd /c mklink /J`) keeps paths containing &, %, or ^ intact and cannot pick up a
+    cmd.exe from the current directory.
+    """
+    try:
+        import _winapi  # CPython on Windows
+
+        _winapi.CreateJunction(str(source), str(dest))
+        return True
+    except (ImportError, AttributeError, OSError):
+        return False
+
+
 def _path_present(path: pathlib.Path) -> bool:
     return path.exists() or path.is_symlink() or _is_link_or_junction(path)
+
+
+def _skill_files(root: pathlib.Path) -> List[str]:
+    """Relative POSIX paths of the regular files that make up a skill copy (no marker/bytecode/links)."""
+    found: List[str] = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [
+            d
+            for d in dirnames
+            if d not in _EXCLUDED_DIR_NAMES and not _is_link_or_junction(pathlib.Path(dirpath, d))
+        ]
+        for name in filenames:
+            full = pathlib.Path(dirpath, name)
+            if name.endswith(_EXCLUDED_FILE_SUFFIXES) or _is_link_or_junction(full):
+                continue
+            rel = full.relative_to(root).as_posix()
+            if rel != MARKER_NAME:
+                found.append(rel)
+    return sorted(found, key=lambda rel: rel.encode("utf-8"))
+
+
+def skill_tree_digest(root: pathlib.Path) -> str:
+    """sha256 over each file's path, size, and bytes in UTF-8 path order (same as bin/giterview.mjs)."""
+    digest = hashlib.sha256()
+    for rel in _skill_files(root):
+        data = (root / rel).read_bytes()
+        digest.update(rel.encode("utf-8") + b"\0" + str(len(data)).encode("ascii") + b"\0")
+        digest.update(data)
+    return "sha256:" + digest.hexdigest()
+
+
+def read_install_marker(dest: pathlib.Path) -> Optional[Dict[str, str]]:
+    marker = dest / MARKER_NAME
+    try:
+        if _is_link_or_junction(marker) or not marker.is_file():
+            return None
+        data = json.loads(marker.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or data.get("name") != SKILL_NAME:
+        return None
+    version, digest = data.get("version"), data.get("digest")
+    if not isinstance(version, str) or not isinstance(digest, str):
+        return None
+    return {"version": version, "digest": digest}
+
+
+def _write_install_marker(dest: pathlib.Path, version: str) -> None:
+    payload = {"name": SKILL_NAME, "version": version, "digest": skill_tree_digest(dest)}
+    (dest / MARKER_NAME).write_bytes((json.dumps(payload, indent=2) + "\n").encode("utf-8"))
+
+
+def _copy_skill(source: pathlib.Path, dest: pathlib.Path, version: str) -> None:
+    shutil.copytree(source, dest, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", MARKER_NAME))
+    _write_install_marker(dest, version)
+
+
+def _version_tuple(version: str) -> Optional[Tuple[int, int, int]]:
+    m = re.match(r"^(\d+)\.(\d+)\.(\d+)", version or "")
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3))) if m else None
+
+
+def _is_newer(installed: str, current: str) -> bool:
+    a, b = _version_tuple(installed), _version_tuple(current)
+    return a is not None and b is not None and a > b
+
+
+def installed_copy_state(source: pathlib.Path, dest: pathlib.Path) -> Tuple[str, Optional[str]]:
+    """Classify an existing copied install as current, pristine (upgradable), modified, or unknown."""
+    marker = read_install_marker(dest)
+    on_disk = skill_tree_digest(dest)
+    if marker is not None:
+        if on_disk != marker["digest"]:
+            return "modified", marker["version"]
+        installed: Optional[str] = marker["version"]
+    elif on_disk in LEGACY_RELEASE_DIGESTS:
+        installed = LEGACY_RELEASE_DIGESTS[on_disk]
+    else:
+        return "unknown", None
+    if on_disk == skill_tree_digest(source):
+        return "current", installed
+    return "pristine", installed
 
 
 def _remove_existing(dest: pathlib.Path) -> None:
@@ -89,10 +213,17 @@ def install_to_target(
     copy_mode: bool = False,
     force: bool = False,
     dry_run: bool = False,
+    version: Optional[str] = None,
 ) -> str:
-    """Install skill from source to dest via junction/symlink or copy."""
+    """Install skill from source to dest via junction/symlink or copy.
+
+    Without --force an existing copy is replaced only when it still matches its install
+    marker (or a known pre-marker release) and is not newer than this package.
+    """
     if not source.is_dir() or not (source / "SKILL.md").is_file():
         raise FileNotFoundError(f"Skill source missing SKILL.md: {source}")
+    version = version or package_version()
+    upgrade_from: Optional[str] = None
 
     if _path_present(dest):
         # Check if already pointing to the exact same source (and not broken)
@@ -103,37 +234,42 @@ def install_to_target(
             except OSError:
                 pass
         if not force:
-            return f"skipped (exists; pass --force to replace): {dest}"
+            if _is_link_or_junction(dest) or not dest.is_dir():
+                return f"skipped (exists; pass --force to replace): {dest}"
+            state, installed = installed_copy_state(source, dest)
+            if state == "current":
+                return f"unchanged (up to date, v{installed}): {dest}"
+            if state == "modified":
+                return f"skipped (modified since install; pass --force to replace): {dest}"
+            if state == "unknown" or installed is None:
+                return f"skipped (exists without a giterview version marker; pass --force to replace): {dest}"
+            if _is_newer(installed, version):
+                return f"skipped (installed v{installed} is newer than v{version}; pass --force to downgrade): {dest}"
+            upgrade_from = installed
         if not dry_run:
             _remove_existing(dest)
 
     if dry_run:
         mode = "copy" if copy_mode else ("junction" if os.name == "nt" else "symlink")
+        if upgrade_from is not None:
+            mode = f"upgrade v{upgrade_from} -> v{version}, {mode}"
         return f"dry-run ({mode}): {dest} -> {source}"
 
+    upgraded = f"upgraded v{upgrade_from} -> v{version}, " if upgrade_from is not None else ""
     dest.parent.mkdir(parents=True, exist_ok=True)
     if copy_mode:
-        shutil.copytree(source, dest)
-        return f"copied: {dest}"
+        _copy_skill(source, dest, version)
+        return f"{upgraded}copied: {dest}"
 
     if os.name == "nt":
-        # Windows Directory Junction works without Administrator / Developer Mode.
-        res = subprocess.run(
-            ["cmd", "/c", "mklink", "/J", str(dest), str(source)],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            shell=False,
-        )
-        if res.returncode == 0:
-            return f"linked (junction): {dest} -> {source}"
+        if _create_junction(source, dest):
+            return f"{upgraded}linked (junction): {dest} -> {source}"
         # Fallback to copy if junction fails (e.g. cross-filesystem UNC path)
-        shutil.copytree(source, dest)
-        return f"copied (junction fallback): {dest}"
+        _copy_skill(source, dest, version)
+        return f"{upgraded}copied (junction fallback): {dest}"
 
     os.symlink(source, dest, target_is_directory=True)
-    return f"linked (symlink): {dest} -> {source}"
+    return f"{upgraded}linked (symlink): {dest} -> {source}"
 
 
 def uninstall_from_target(dest: pathlib.Path, dry_run: bool = False) -> str:
@@ -172,7 +308,10 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     parser.add_argument(
         "--force",
         action="store_true",
-        help="Replace existing installations at target paths.",
+        help=(
+            "Replace existing installations even if modified or unrecognized "
+            "(unmodified copies from an earlier version are upgraded automatically)."
+        ),
     )
     parser.add_argument(
         "--uninstall",

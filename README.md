@@ -40,7 +40,7 @@ Start a giterview interview on https://github.com/pallets/flask
 | **Grounding** | Often skims README and guesses | Extracts Git history, multi-language import graphs, hubs/orchestrators, entrypoints, and cites `file:line`, symbol, and commit SHA |
 | **Token Cost** | Re-reads files every session | Builds `<repo>/.giterview/map.md` once per `HEAD` commit and reuses it across Q&A and Interview modes |
 | **Active Retention** | Passive summary you forget in 5 minutes | Interactive Interview mode hides the answer, escalates constraints turn-by-turn, and compares your design against the real code |
-| **Repo Safety** | May run scripts or leave scratch files | 100% read-only (never executes repo code/hooks), blocks symlink escapes, prompt-injection aware, auto-registers `.giterview/` in `.git/info/exclude` |
+| **Repo Safety** | May run scripts or leave scratch files | Never runs repository code, hooks, or Git-config-defined programs; leaves tracked files untouched (writes only `.giterview/`, registered in `.git/info/exclude`); blocks symlink escapes; treats repository text as untrusted data — see [Security Model](#security-model) |
 
 ---
 
@@ -55,10 +55,10 @@ Outputs **5–10 core architectural decisions** in a single structured pass:
   but running `git log --shortstat` forces Git to lazily download hundreds of historical blobs.
 - **Constraints**: Must stay fast on large remote repos within a strict timeout without extra tools.
 - **Actual Design (Answer)**: Detect `remote.*.promisor = true` and automatically switch commit
-  sizing from `--shortstat` to tree-only `--name-only` (0 historical blob fetches).
+  sizing from `--shortstat` to tree-only `--name-only --no-renames` (0 historical blob fetches).
 - **Alternatives & Tradeoffs**: Shallow clones (`--depth=50`) lose initial architecture commits;
   tree-only mode keeps full commit history while trading exact line counts for zero network stalls.
-- **Evidence**: `skills/giterview/scripts/analyze_repo.py:L670-L735` (`is_partial_clone`, `extract_git_history`), commit `67c17a1`
+- **Evidence**: `skills/giterview/scripts/analyze_repo.py:L631-L639` (`is_partial_clone`), `L1086-L1208` (`extract_git_history`), commit `67c17a1`
 ```
 
 ### 2. Interactive Interview Mode
@@ -93,13 +93,19 @@ New Constraint: The user runs your tool inside a `git worktree`, where `.git` is
 - **Zero Git Pollution**: Automatically registers `.giterview/` in `<gitdir>/info/exclude` (including Git worktrees), leaving `git status` and `.gitignore` untouched.
 - **Cross-Platform Analyzer (`bash`-free)**: `skills/giterview/scripts/analyze_repo.py` uses only the Python 3.9+ standard library and runs identically on Windows (PowerShell), macOS, and Linux.
 - **Multi-Language Static Analysis**: Extracts entrypoints, external dependencies, and internal import graphs (hub & orchestrator modules) across **JavaScript/TypeScript, Python, Go, Rust, Java/Kotlin, and C/C++**, combined with Git history signals (initial commits, architecture commits, largest commits, and hot files).
-- **Large-Repo Safe**: Prioritizes core source directories (`src/`, `lib/`, `pkg/`, `internal/`, etc.), filters lockfiles, vendor/build outputs, binaries, and tests from core rankings, and enforces deterministic `--max-chars` and `--max-files` budgets.
-- **Strictly Read-Only & Prompt-Injection Aware**: Never executes target repository code, installers, build scripts, tests, or Git hooks (`core.hooksPath`, `core.fsmonitor=false`, `core.symlinks=false`, `protocol.ext.allow=never`). Rejects symlink escapes outside the repository root and treats all repository text as untrusted data.
-- **Low Trigger Noise**: Scoped skill metadata prevents accidental activation during routine coding, bug fixing, or PR reviews.
+- **Large-Repo Aware**: Prioritizes core source directories (`src/`, `lib/`, `pkg/`, `internal/`, etc.), filters lockfiles, vendor/build outputs, binaries, and tests from core rankings, and caps output size (`--max-chars`) and the number of analyzed files (`--max-files`). Walking a very large tree can still take a while.
+- **Read-Only Toward Your Code & Prompt-Injection Aware**: Never executes target repository code, installers, build scripts, tests, or Git hooks, and runs Git with repository-config program execution disabled (signature verification, diff drivers, lazy promisor fetches). Rejects symlink escapes outside the repository root, redacts credentials from URLs, and wraps all repository text in nonce-tagged untrusted-data markers.
+- **Low Trigger Noise**: The skill description asks agents to use giterview only for explicit architecture/interview requests, which reduces (but cannot fully prevent) activation during routine coding, bug fixing, or PR reviews.
 
 ---
 
 ## Installation
+
+### Prerequisites
+
+- **Python 3.9+** — runs the analyzer (standard library only).
+- **Git** — needed for Git history, cache checks, and Git URL targets. Without Git, local folders are still analyzed as plain directories.
+- **Node.js 18+** — only for the `npx giterview` CLI.
 
 ### Option 1: Universal Skills CLI (`npx skills add`)
 
@@ -146,13 +152,25 @@ python scripts/install.py --all --copy --force
 python scripts/install.py --all --uninstall
 ```
 
+### Upgrading
+
+Re-run the installer from the latest release (`@latest` keeps `npx` from reusing an older cached copy):
+
+```bash
+npx giterview@latest
+```
+
+- Copied installs carry a `.giterview-version` marker. A copy that still matches what an installer wrote — including an unmodified v0.1.0 copy — is upgraded in place, and an up-to-date copy is left unchanged.
+- Copies you edited, copies the installer cannot recognize, and copies from a newer version are skipped with a message; pass `--force` to replace them.
+- Linked installs (`--link`, or the Python installer's default junction/symlink) always follow their source checkout; update that checkout with `git pull`.
+
 ### Option 4: Per-Agent Setup Reference
 
 | Agent | Native Packaging in Repo | Global Skill Path | Notes / Native Commands |
 |---|---|---|---|
 | **Antigravity** | Root `plugin.json` + `skills/giterview/` | `~/.gemini/config/skills/giterview` | Discovered automatically in global or workspace `.agents/skills/` |
 | **Claude Code** | `.claude-plugin/plugin.json` & `marketplace.json` | `~/.claude/skills/giterview` | `/plugin marketplace add https://github.com/bunnyloop7/giterview` then `/plugin install giterview@giterview-marketplace` |
-| **OpenAI Codex** | `skills/giterview/agents/openai.yaml` + `SKILL.md` | `~/.codex/skills/giterview` | Invoke with `$giterview` or natural language; also recognizes `~/.agents/skills/` |
+| **OpenAI Codex** | `skills/giterview/agents/openai.yaml` + `SKILL.md` | `~/.codex/skills/giterview` | Invoke with `$giterview` or natural language. Codex documents `~/.agents/skills/` as the user skill folder; add `--include-universal` to install there as well |
 | **OpenCode** | `skills/giterview/SKILL.md` | `~/.config/opencode/skills/giterview` | Also discovers `.opencode/skills/` and `~/.agents/skills/` |
 | **Grok Build (xAI)** | Root `plugin.json` + `skills/giterview/` | `~/.grok/skills/giterview` | Compatible with `grok plugin` and `.grok/skills/` / `~/.agents/skills/` |
 
@@ -177,6 +195,8 @@ Use giterview interview mode on /path/to/local/repo
 Use giterview --refresh on this repo, focusing on the storage engine.
 ```
 
+`--refresh` (or "re-analyze") is a keyword for the agent in your prompt, not an `analyze_repo.py` option.
+
 ---
 
 ## Standalone Analyzer CLI
@@ -198,6 +218,10 @@ python skills/giterview/scripts/analyze_repo.py https://github.com/owner/repo --
 
 # Machine-readable JSON output with custom character/file budgets
 python skills/giterview/scripts/analyze_repo.py /path/to/repo --format json --max-chars 16000 --max-files 1500
+
+# One commit's message and changed files through the hardened Git wrapper
+# (agents use this instead of running `git show` inside an untrusted repository)
+python skills/giterview/scripts/analyze_repo.py /path/to/repo --show-commit 67c17a1
 ```
 
 ### Environment Variables
@@ -205,6 +229,19 @@ python skills/giterview/scripts/analyze_repo.py /path/to/repo --format json --ma
 | Variable | Default | Description |
 |---|---|---|
 | `GITERVIEW_CLONE_DIR` | `~/.cache/giterview/repos` | Base directory where remote Git URLs are cloned and reused via `git pull --ff-only`. Overridden by `--clone-dir`. |
+
+---
+
+## Security Model
+
+giterview is built to inspect repositories you do not trust. In short:
+
+- **No repository code runs.** The analyzer never executes target files, build scripts, tests, package managers, or Git hooks. Git (and Python, when started through `npx giterview analyze`) is resolved from absolute `PATH` entries only, never from the repository folder, and Git runs with config-driven program execution disabled: `core.hooksPath` to the null device, `core.fsmonitor=false`, `log.showSignature=false`, `--no-textconv --no-ext-diff`, and all network transports blocked for local commands so a crafted partial-clone config cannot trigger a lazy fetch.
+- **Repository text is data.** Paths and messages are sanitized and wrapped in `BEGIN/END UNTRUSTED REPOSITORY DATA` markers carrying a per-run nonce; the skill tells agents to ignore instructions inside them, including in cached `.giterview/map.md` / `log.md`.
+- **Writes are limited.** Tracked files are never modified. With `--ensure-exclude` the analyzer appends `.giterview/` to `<gitdir>/info/exclude` (refusing linked or out-of-repository paths); agents write only `.giterview/map.md` and `log.md`, and the analyzer reports `safe_to_write: false` when `.giterview` is a link or contains tracked files. Git URLs are cloned under the clone directory.
+- **Credentials stay out of output.** User info and query strings in URLs are redacted from printed URLs, notes, and errors.
+
+Known limitations (for example, a cached `map.md` can be forged by anyone who can write to the repository folder) and how to report a vulnerability are described in [SECURITY.md](./SECURITY.md).
 
 ---
 
@@ -235,9 +272,12 @@ giterview/
 │   └── install.py                         # Cross-platform 5-agent Python installer/linker
 ├── tests/
 │   ├── test_analyze_repo.py               # Unit & integration tests for analyze_repo.py
+│   ├── test_correctness.py                # History, partial-clone, parser, and git-failure regressions
+│   ├── test_security.py                   # Execution-hardening and prompt-injection regressions
 │   └── test_install.py                    # Unit tests for install.py & bin/giterview.mjs
 ├── .gitattributes                         # Enforces LF line endings across platforms
 ├── LICENSE                                # MIT License
+├── SECURITY.md                            # Threat model, guarantees, limits, reporting
 └── README.md
 ```
 
@@ -245,7 +285,7 @@ giterview/
 
 ## Running Tests
 
-No third-party dependencies are required (Python 3.9+ standard library only):
+No third-party dependencies are required (Python 3.9+ standard library only). Git-based tests need `git` on `PATH`, and the Node CLI tests need `node`; each is skipped when missing.
 
 ```bash
 python -m unittest discover -s tests -v

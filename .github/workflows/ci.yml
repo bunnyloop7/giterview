@@ -6,19 +6,29 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   test:
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        python-version: ["3.11", "3.13"]
+        python-version: ["3.11", "3.13", "3.14"]
         include:
-          # Also verify Python 3.10 fallback path (without stdlib tomllib)
+          # Python 3.10 fallback path (without stdlib tomllib)
           - os: macos-latest
             python-version: "3.10"
           - os: windows-latest
             python-version: "3.10"
+          # Oldest supported Python (README promises 3.9+)
+          - os: windows-latest
+            python-version: "3.9"
+          - os: ubuntu-22.04
+            python-version: "3.9"
+          - os: ubuntu-latest
+            python-version: "3.12"
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
