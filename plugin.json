@@ -1,0 +1,17 @@
+{
+  "name": "giterview",
+  "displayName": "Giterview",
+  "description": "Cross-agent repository architecture coach: analyze any local repo or Git URL read-only and learn its core design decisions via Q&A explanation or interactive interview mode.",
+  "version": "0.1.0",
+  "author": {
+    "name": "bunnyloop7",
+    "url": "https://github.com/bunnyloop7"
+  },
+  "homepage": "https://github.com/bunnyloop7/giterview",
+  "repository": "https://github.com/bunnyloop7/giterview",
+  "suggestedPrompts": [
+    "Use giterview to explain the core architectural decisions of this repository",
+    "Start a giterview interactive interview on this repository",
+    "Use giterview to analyze https://github.com/owner/repo and walk through its design tradeoffs"
+  ]
+}

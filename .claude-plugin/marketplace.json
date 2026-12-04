@@ -1,0 +1,18 @@
+{
+  "name": "giterview-marketplace",
+  "owner": {
+    "name": "bunnyloop7",
+    "url": "https://github.com/bunnyloop7"
+  },
+  "description": "Official marketplace for the giterview cross-agent architecture Q&A and interview skill.",
+  "plugins": [
+    {
+      "name": "giterview",
+      "description": "Learn and explain a repository's core architectural decisions via cached Q&A explanation or interactive interview mode.",
+      "version": "0.1.0",
+      "source": "./",
+      "license": "MIT",
+      "repository": "https://github.com/bunnyloop7/giterview"
+    }
+  ]
+}
