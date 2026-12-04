@@ -1,5 +1,6 @@
 # giterview
 
+[![npm version](https://img.shields.io/npm/v/giterview.svg)](https://www.npmjs.com/package/giterview)
 [![CI](https://github.com/bunnyloop7/giterview/actions/workflows/ci.yml/badge.svg)](https://github.com/bunnyloop7/giterview/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](#key-design-highlights)
@@ -16,8 +17,8 @@ Works across **Antigravity**, **Claude Code**, **OpenAI Codex**, **OpenCode**, *
 Install into all 5 coding agents with no manual cloning:
 
 ```bash
-# Option A: Direct npx CLI (GitHub — works today on Windows PowerShell, macOS, Linux)
-npx github:bunnyloop7/giterview
+# Option A: One-command npm CLI (works on Windows PowerShell, macOS, Linux)
+npx giterview
 
 # Option B: Universal skills CLI
 npx skills add bunnyloop7/giterview -g -a antigravity -a claude-code -a codex -a opencode -a grok
@@ -115,16 +116,16 @@ npx skills add bunnyloop7/giterview -g \
 
 ### Option 2: Direct `npx` CLI (No Clone Needed)
 
-Install into all 5 agents directly from GitHub (copies skill files safely out of the temporary `npx` cache):
+Install into all 5 agents in one command from npm (copies skill files safely out of the temporary `npx` cache):
 
 ```bash
-npx github:bunnyloop7/giterview
-# Select specific agents or overwrite existing installs:
-npx github:bunnyloop7/giterview install --agents antigravity,claude,codex,opencode,grok --force
-# Uninstall anytime:
-npx github:bunnyloop7/giterview install --all --uninstall
-# Once published to npm:
 npx giterview
+# Select specific agents or overwrite existing installs:
+npx giterview install --agents antigravity,claude,codex,opencode,grok --force
+# Uninstall anytime:
+npx giterview install --all --uninstall
+# Or install directly from GitHub:
+npx github:bunnyloop7/giterview
 ```
 
 ### Option 3: Local Clone + Python Installer (Symlink / Junction)
@@ -184,7 +185,7 @@ Run the read-only analyzer directly from any terminal (Windows PowerShell, macOS
 
 ```bash
 # Via npx CLI wrapper (no clone required)
-npx github:bunnyloop7/giterview analyze . --ensure-exclude
+npx giterview analyze . --ensure-exclude
 
 # Or directly via Python (zero third-party dependencies)
 python skills/giterview/scripts/analyze_repo.py . --ensure-exclude
