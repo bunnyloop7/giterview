@@ -11,7 +11,6 @@ import argparse
 import os
 import pathlib
 import shutil
-import subprocess
 import sys
 from typing import Dict, List, Optional, Sequence
 
@@ -62,6 +61,22 @@ def _is_link_or_junction(path: pathlib.Path) -> bool:
         except OSError:
             return False
     return False
+
+
+def _create_junction(source: pathlib.Path, dest: pathlib.Path) -> bool:
+    """Create a Windows directory junction without a shell or PATH lookup.
+
+    Junctions need no Administrator rights or Developer Mode. Calling the API directly (instead
+    of `cmd /c mklink /J`) keeps paths containing &, %, or ^ intact and cannot pick up a
+    cmd.exe from the current directory.
+    """
+    try:
+        import _winapi  # CPython on Windows
+
+        _winapi.CreateJunction(str(source), str(dest))
+        return True
+    except (ImportError, AttributeError, OSError):
+        return False
 
 
 def _path_present(path: pathlib.Path) -> bool:
@@ -117,16 +132,7 @@ def install_to_target(
         return f"copied: {dest}"
 
     if os.name == "nt":
-        # Windows Directory Junction works without Administrator / Developer Mode.
-        res = subprocess.run(
-            ["cmd", "/c", "mklink", "/J", str(dest), str(source)],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            shell=False,
-        )
-        if res.returncode == 0:
+        if _create_junction(source, dest):
             return f"linked (junction): {dest} -> {source}"
         # Fallback to copy if junction fails (e.g. cross-filesystem UNC path)
         shutil.copytree(source, dest)

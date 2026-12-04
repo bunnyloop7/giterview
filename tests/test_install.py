@@ -73,6 +73,23 @@ class TestInstallScript(unittest.TestCase):
             self.assertIn("linked", msg)
             self.assertTrue((dest / "SKILL.md").is_file())
 
+    def test_link_paths_with_shell_metacharacters(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = pathlib.Path(tmp) / "R&D %TEMP% ^x"
+            src = base / "skill src"
+            src.mkdir(parents=True)
+            (src / "SKILL.md").write_text("---\nname: giterview\n---\n", encoding="utf-8")
+            dest = base / "home & co" / ".claude" / "skills" / "giterview"
+
+            msg = install.install_to_target(src, dest)
+            self.assertIn("linked", msg)
+            self.assertTrue((dest / "SKILL.md").is_file())
+            self.assertTrue(install._is_link_or_junction(dest))
+
+            install.uninstall_from_target(dest)
+            self.assertFalse(install._path_present(dest))
+            self.assertTrue((src / "SKILL.md").is_file(), "uninstall must not touch the link target")
+
     def test_invalid_agent_returns_error(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             rc = install.main(["--agents", "unknown_agent", "--home", tmp])

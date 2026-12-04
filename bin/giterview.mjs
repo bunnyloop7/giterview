@@ -23,6 +23,12 @@ const SKILL_SOURCE = path.join(PKG_ROOT, "skills", SKILL_NAME);
 const ANALYZER_PATH = path.join(SKILL_SOURCE, "scripts", "analyze_repo.py");
 const PRIMARY_AGENTS = ["antigravity", "claude", "codex", "opencode", "grok"];
 
+if (process.platform === "win32") {
+  // Windows searches the current directory before PATH when a program is started by bare name.
+  // Disable that for everything this process spawns (python is also resolved to an absolute path).
+  process.env.NoDefaultCurrentDirectoryInExePath = "1";
+}
+
 function readVersion() {
   try {
     const pkg = JSON.parse(fs.readFileSync(path.join(PKG_ROOT, "package.json"), "utf8"));
@@ -50,6 +56,37 @@ function lstatSafe(p) {
   } catch {
     return null;
   }
+}
+
+function isAbsolutePathEntry(entry) {
+  if (process.platform === "win32") {
+    return /^[A-Za-z]:[\\/]/.test(entry) || /^[\\/]{2}[^\\/]/.test(entry);
+  }
+  return entry.startsWith("/");
+}
+
+/**
+ * Resolve an executable from absolute PATH entries only. Never consults the current directory,
+ * which is usually the repository being analyzed (a planted python.exe there must not run).
+ */
+function findExecutable(name) {
+  const fileName = process.platform === "win32" && !name.toLowerCase().endsWith(".exe") ? `${name}.exe` : name;
+  for (const raw of (process.env.PATH || "").split(path.delimiter)) {
+    const entry = raw.trim().replace(/^"(.*)"$/, "$1");
+    if (!entry || !isAbsolutePathEntry(entry)) continue;
+    const candidate = path.join(entry, fileName);
+    const st = lstatSafe(candidate);
+    if (!st || st.isDirectory()) continue;
+    if (process.platform !== "win32") {
+      try {
+        fs.accessSync(candidate, fs.constants.X_OK);
+      } catch {
+        continue;
+      }
+    }
+    return candidate;
+  }
+  return null;
 }
 
 function removeExisting(dest) {
@@ -198,11 +235,13 @@ function runInstall(args) {
 
 function runAnalyze(args) {
   const candidates = process.platform === "win32" ? ["python", "python3", "py"] : ["python3", "python"];
-  for (const py of candidates) {
-    const probe = spawnSync(py, ["--version"], { stdio: "ignore" });
+  for (const name of candidates) {
+    const exe = findExecutable(name);
+    if (!exe) continue;
+    const probe = spawnSync(exe, ["--version"], { stdio: "ignore" });
     if (probe.status === 0) {
-      const pyArgs = py === "py" ? ["-3", ANALYZER_PATH, ...args] : [ANALYZER_PATH, ...args];
-      const res = spawnSync(py, pyArgs, { stdio: "inherit" });
+      const pyArgs = name === "py" ? ["-3", ANALYZER_PATH, ...args] : [ANALYZER_PATH, ...args];
+      const res = spawnSync(exe, pyArgs, { stdio: "inherit" });
       return res.status ?? 1;
     }
   }
