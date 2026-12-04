@@ -1,0 +1,51 @@
+{
+  "name": "giterview",
+  "version": "0.1.0",
+  "description": "Cross-agent repository architecture Q&A & interview skill for Antigravity, Claude Code, Codex, OpenCode, and Grok Build.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=18"
+  },
+  "bin": {
+    "giterview": "./bin/giterview.mjs"
+  },
+  "files": [
+    "bin/",
+    "skills/",
+    "scripts/",
+    "!**/__pycache__/**",
+    "!**/*.pyc",
+    "plugin.json",
+    ".claude-plugin/",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "agent-skills",
+    "ai-coding",
+    "architecture",
+    "codebase-learning",
+    "interview",
+    "antigravity",
+    "claude-code",
+    "codex",
+    "opencode",
+    "grok"
+  ],
+  "author": {
+    "name": "bunnyloop7",
+    "url": "https://github.com/bunnyloop7"
+  },
+  "homepage": "https://github.com/bunnyloop7/giterview#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bunnyloop7/giterview.git"
+  },
+  "bugs": {
+    "url": "https://github.com/bunnyloop7/giterview/issues"
+  },
+  "scripts": {
+    "test": "python -m unittest discover -s tests -v"
+  }
+}

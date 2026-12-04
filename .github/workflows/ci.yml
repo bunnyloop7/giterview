@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python-version: ["3.9", "3.12"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Validate JSON manifests
+        run: |
+          python -c "import json, pathlib; [json.loads(pathlib.Path(p).read_text(encoding='utf-8')) for p in ('package.json', 'plugin.json', '.claude-plugin/plugin.json', '.claude-plugin/marketplace.json')]; print('Manifests valid')"
+
+      - name: Run Python unit & integration tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Smoke test Node CLI
+        run: |
+          node bin/giterview.mjs --version
+          node bin/giterview.mjs --help
+          node bin/giterview.mjs install --all --dry-run
+          node bin/giterview.mjs analyze . --format json --max-chars 6000 > /dev/null || node bin/giterview.mjs analyze . --format json --max-chars 6000
+        shell: bash
