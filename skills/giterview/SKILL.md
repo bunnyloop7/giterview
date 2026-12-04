@@ -43,11 +43,15 @@ Help the user understand and articulate *why* a repository is designed the way i
 Always check the shared cache before reading source files:
 
 1. **Resolve `<repo>` and Check Cache**:
-   - If the target is a local Git repo, check `<repo>/.giterview/map.md` and compare its frontmatter `head_commit` with `git -C <repo> rev-parse HEAD`.
-   - If `<repo>/.giterview/map.md` exists, `head_commit` matches `HEAD`, and the user did not request a refresh:
-     - **Reuse `map.md` directly.** Skip running `analyze_repo.py` and avoid re-reading repository source files unless verifying a specific line range.
-2. **Build or Refresh `map.md` (Cache Miss)**:
-   - Run the cross-platform analyzer (use `python` on Windows, or `python3` if `python` is absent on POSIX):
+   - Run the analyzer with `--check-cache-only --ensure-exclude` (unless the user asked for `--refresh`):
+     ```text
+     python <skill_dir>/scripts/analyze_repo.py <target> --ensure-exclude --check-cache-only
+     ```
+     (Use `python3` on POSIX if `python` is unavailable.)
+   - If the output reports **Cache Hit (`Cache Valid: True`)**:
+     - **Reuse `<repo>/.giterview/map.md` directly.** Skip re-scanning and avoid re-reading repository source files unless verifying a specific line range.
+2. **Build or Refresh `map.md` (Cache Miss or `--refresh`)**:
+   - If `--check-cache-only` missed, it already printed the full structured analysis; if refreshing, run without `--check-cache-only`:
      ```text
      python <skill_dir>/scripts/analyze_repo.py <target> --ensure-exclude
      ```

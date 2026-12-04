@@ -25,14 +25,15 @@ Reading a codebase top-to-bottom is slow, and asking an AI to "explain this repo
 - **Cross-Platform Analyzer (`bash`-free)**: `skills/giterview/scripts/analyze_repo.py` uses only the Python 3.9+ standard library and runs identically on Windows (PowerShell), macOS, and Linux.
 - **Multi-Language Static Analysis**: Extracts entrypoints, external dependencies, and internal import graphs (hub & orchestrator modules) across **JavaScript/TypeScript, Python, Go, Rust, Java/Kotlin, and C/C++**, combined with Git history signals (initial commits, architecture commits, largest commits, and hot files).
 - **Large-Repo Safe**: Filters lockfiles, vendor/build directories, minified/generated files, binaries, and tests from core graph/hot-file rankings, and enforces deterministic `--max-chars` and `--max-files` budgets.
-- **Strictly Read-Only & Prompt-Injection Aware**: Never executes target repository code, installers, build scripts, tests, or Git hooks (`core.hooksPath=/dev/null`). Treats all repository text as untrusted data.
+- **Strictly Read-Only & Prompt-Injection Aware**: Never executes target repository code, installers, build scripts, tests, or Git hooks (`core.hooksPath`, `core.fsmonitor=false`, `core.symlinks=false`, `protocol.ext.allow=never`). Rejects symlink escapes outside the repository root and treats all repository text as untrusted data.
+- **Fast Partial-Clone History**: Automatically detects `--filter=blob:none` promisor clones and switches Git history analysis to tree-only `--name-only` mode so large remote repositories never stall downloading historical blobs.
 - **Low Trigger Noise**: Scoped skill metadata prevents accidental activation during routine coding, bug fixing, or PR reviews.
 
 ---
 
 ## Installation
 
-### Option 1: Universal CLI (`npx skills add`)
+### Option 1: Universal Skills CLI (`npx skills add`)
 
 Install for all 5 supported agents at once:
 
@@ -45,9 +46,21 @@ npx skills add bunnyloop7/giterview -g \
   -a grok
 ```
 
-### Option 2: Cross-Platform Python Installer (All 5 Agents)
+### Option 2: Direct `npx` CLI (No Clone Needed)
 
-Clone the repository and attach `skills/giterview` to all 5 agents in one command (uses Directory Junctions on Windows without needing Administrator rights, symlinks on macOS/Linux, or `--copy` for standalone copies):
+Install into all 5 agents directly from GitHub (copies skill files safely out of the temporary `npx` cache):
+
+```bash
+npx github:bunnyloop7/giterview
+# Or select specific agents / replace existing:
+npx github:bunnyloop7/giterview install --agents antigravity,claude,codex,opencode,grok --force
+# Once published to npm:
+npx giterview
+```
+
+### Option 3: Local Clone + Python Installer (Symlink / Junction)
+
+Clone the repository and link `skills/giterview` into all 5 agents (uses Windows Directory Junctions without Administrator rights, or POSIX symlinks):
 
 ```bash
 git clone https://github.com/bunnyloop7/giterview.git
@@ -63,7 +76,7 @@ python scripts/install.py --all --copy --force
 python scripts/install.py --all --uninstall
 ```
 
-### Option 3: Per-Agent Setup Reference
+### Option 4: Per-Agent Setup Reference
 
 | Agent | Native Packaging in Repo | Global Skill Path | Notes / Native Commands |
 |---|---|---|---|
@@ -110,6 +123,9 @@ You can also run the read-only repository analyzer directly from any terminal (W
 # Analyze current directory (Markdown output, registers .giterview/ in .git/info/exclude)
 python skills/giterview/scripts/analyze_repo.py . --ensure-exclude
 
+# Fast cache check: exits immediately if .giterview/map.md already matches HEAD
+python skills/giterview/scripts/analyze_repo.py . --ensure-exclude --check-cache-only
+
 # Analyze a remote Git URL (uses partial clone --filter=blob:none; pulls if already cached)
 python skills/giterview/scripts/analyze_repo.py https://github.com/owner/repo --format markdown
 
@@ -129,10 +145,16 @@ python skills/giterview/scripts/analyze_repo.py /path/to/repo --format json --ma
 
 ```text
 giterview/
+├── package.json                           # Zero-dependency npm/npx package manifest
+├── bin/
+│   └── giterview.mjs                      # Cross-platform Node CLI (install / analyze)
 ├── plugin.json                            # Antigravity & Grok Build plugin manifest
 ├── .claude-plugin/
 │   ├── plugin.json                        # Claude Code plugin manifest
 │   └── marketplace.json                   # Claude Code marketplace catalog
+├── .github/
+│   └── workflows/
+│       └── ci.yml                         # Ubuntu / macOS / Windows CI matrix
 ├── skills/
 │   └── giterview/
 │       ├── SKILL.md                       # Core cross-agent skill instructions
@@ -143,10 +165,11 @@ giterview/
 │       └── scripts/
 │           └── analyze_repo.py            # Stdlib-only cross-platform repo analyzer
 ├── scripts/
-│   └── install.py                         # Cross-platform 5-agent installer/linker
+│   └── install.py                         # Cross-platform 5-agent Python installer/linker
 ├── tests/
 │   ├── test_analyze_repo.py               # Unit & integration tests for analyze_repo.py
-│   └── test_install.py                    # Unit tests for scripts/install.py
+│   └── test_install.py                    # Unit tests for install.py & bin/giterview.mjs
+├── .gitattributes                         # Enforces LF line endings across platforms
 ├── LICENSE                                # MIT License
 └── README.md
 ```

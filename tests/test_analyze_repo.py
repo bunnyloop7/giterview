@@ -286,6 +286,134 @@ class TestAnalyzeRepo(unittest.TestCase):
             self.assertIn("meta", parsed)
             self.assertIn("untrusted_data_notice", parsed)
 
+    def test_parsers_fenced_headings_exports_and_pep508_extras(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp) / "parsers"
+            root.mkdir()
+            _write(
+                root,
+                "README.md",
+                "# Real Title\n\n```bash\n# Not A Heading Inside Fence\n```\n\n## Real Section\n",
+            )
+            _write(
+                root,
+                "pyproject.toml",
+                '[project]\nname = "extras-demo"\ndependencies = [\n'
+                '  "fastapi[standard]>=0.115",\n'
+                '  "uvicorn[standard]>=0.30",\n'
+                '  "sqlalchemy>=2.0",\n'
+                "]\n",
+            )
+            _write(
+                root,
+                "package.json",
+                json.dumps(
+                    {
+                        "name": "exports-demo",
+                        "exports": {".": {"import": "./src/entry.mjs"}},
+                    }
+                ),
+            )
+            _write(root, "src/entry.mjs", "export const ok = true;\n")
+
+            report = analyze_repo.analyze_repository(str(root))
+            headings = report["design_docs"][0]["headings"]
+            self.assertIn("# Real Title", headings)
+            self.assertIn("## Real Section", headings)
+            self.assertFalse(any("Not A Heading" in h for h in headings))
+
+            dep_names = {d["name"] for d in report["dependencies"]}
+            self.assertIn("fastapi", dep_names)
+            self.assertIn("uvicorn", dep_names)
+            self.assertIn("sqlalchemy", dep_names)
+
+            ep_paths = {ep["path"] for ep in report["entrypoints"]}
+            self.assertIn("src/entry.mjs", ep_paths)
+
+    def test_source_priority_scan_and_url_slug_dedup(self) -> None:
+        self.assertEqual(
+            analyze_repo.clone_slug_for_url("https://github.com/owner/repo"),
+            analyze_repo.clone_slug_for_url("https://github.com/owner/repo.git"),
+        )
+        self.assertEqual(
+            analyze_repo.clone_slug_for_url("https://github.com/owner/repo/"),
+            analyze_repo.clone_slug_for_url("https://github.com/owner/repo.git"),
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp) / "priority"
+            root.mkdir()
+            # Many benchmark/doc files must not starve src/ under tight max_files
+            for i in range(25):
+                _write(root, f"benchmarks/bench_{i}.py", f"x = {i}\n")
+                _write(root, f"docs/page_{i}.md", f"# Doc {i}\n")
+            _write(root, "src/engine.py", "def run():\n    return 1\n")
+
+            report = analyze_repo.analyze_repository(str(root), max_files=10)
+            self.assertEqual(report["meta"]["source_files"], 1)
+            self.assertGreaterEqual(report["meta"]["test_files"], 10)
+
+    def test_partial_clone_fast_mode_and_cache_check_only(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp) / "cache_demo"
+            root.mkdir()
+            _git(root, "init")
+            _git(root, "config", "user.name", "Tester")
+            _git(root, "config", "user.email", "tester@example.com")
+            _write(root, "src/app.py", "print('hello')\n")
+            _git(root, "add", ".")
+            _git(root, "commit", "-m", "refactor: initial core engine")
+
+            # Simulate promisor remote config to verify tree-only partial-clone fast path
+            _git(root, "config", "remote.origin.promisor", "true")
+            r_miss = analyze_repo.analyze_repository(
+                str(root), ensure_exclude=True, check_cache_only=True
+            )
+            self.assertFalse(r_miss["cache_hit_fast_exit"])
+            self.assertTrue(r_miss["git_history"]["partial_clone_fast_mode"])
+            self.assertIsNone(r_miss["git_history"]["architecture_commits"][0]["lines_changed"])
+            self.assertEqual(r_miss["git_history"]["architecture_commits"][0]["files_changed"], 1)
+
+            # Write valid .giterview/map.md matching HEAD -> check_cache_only should fast-exit
+            head_sha = r_miss["meta"]["head_commit"]["sha"]
+            _write(
+                root,
+                ".giterview/map.md",
+                f"---\nschema_version: 1\nhead_commit: {head_sha}\n---\n# Cached Map\n",
+            )
+            r_hit = analyze_repo.analyze_repository(
+                str(root), ensure_exclude=True, check_cache_only=True
+            )
+            self.assertTrue(r_hit["cache_hit_fast_exit"])
+            self.assertTrue(r_hit["meta"]["cache"]["cache_valid"])
+            self.assertEqual(r_hit["meta"]["scanned_files"], 0)
+            md_hit = analyze_repo.render_markdown(r_hit)
+            self.assertIn("Cache Hit", md_hit)
+
+    def test_outside_path_and_symlink_escape_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = pathlib.Path(tmp)
+            secret = _write(tmp_path, "outside_secret.txt", "TOP_SECRET_VALUE\n")
+            root = tmp_path / "repo"
+            root.mkdir()
+            _write(root, "src/safe.py", "OK = True\n")
+
+            # Always verify repo_root containment check across all OSes
+            self.assertFalse(analyze_repo.is_safe_repo_file(secret, root))
+            self.assertIsNone(analyze_repo.read_text_safely(secret, repo_root=root))
+
+            # Also verify symlink escape when OS permits creating file symlinks
+            link_path = root / "README.md"
+            try:
+                os.symlink(secret, link_path)
+            except (OSError, NotImplementedError):
+                return
+
+            self.assertFalse(analyze_repo.is_safe_repo_file(link_path, root))
+            self.assertIsNone(analyze_repo.read_text_safely(link_path, repo_root=root))
+            report = analyze_repo.analyze_repository(str(root))
+            self.assertEqual(report["design_docs"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

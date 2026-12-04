@@ -47,22 +47,36 @@ def repo_skill_source() -> pathlib.Path:
 def _is_link_or_junction(path: pathlib.Path) -> bool:
     if path.is_symlink():
         return True
-    if os.name == "nt" and path.exists():
+    if os.name == "nt":
+        is_junc = getattr(os.path, "isjunction", None)
+        if callable(is_junc):
+            try:
+                if is_junc(path):
+                    return True
+            except OSError:
+                pass
         try:
             st = os.lstat(path)
-            # FILE_ATTRIBUTE_REPARSE_POINT (0x0400) detects Windows Junctions
+            # FILE_ATTRIBUTE_REPARSE_POINT (0x0400) detects Windows Junctions (including broken ones)
             return bool(getattr(st, "st_file_attributes", 0) & 0x0400)
         except OSError:
             return False
     return False
 
 
+def _path_present(path: pathlib.Path) -> bool:
+    return path.exists() or path.is_symlink() or _is_link_or_junction(path)
+
+
 def _remove_existing(dest: pathlib.Path) -> None:
     if _is_link_or_junction(dest):
-        if os.name == "nt" and dest.is_dir() and not dest.is_symlink():
-            dest.rmdir()
-        else:
-            dest.unlink()
+        if os.name == "nt" and not dest.is_symlink():
+            try:
+                dest.rmdir()
+                return
+            except OSError:
+                pass
+        dest.unlink()
     elif dest.is_dir():
         shutil.rmtree(dest)
     elif dest.exists():
@@ -80,9 +94,9 @@ def install_to_target(
     if not source.is_dir() or not (source / "SKILL.md").is_file():
         raise FileNotFoundError(f"Skill source missing SKILL.md: {source}")
 
-    if dest.exists() or dest.is_symlink():
-        # Check if already pointing to the exact same source
-        if _is_link_or_junction(dest):
+    if _path_present(dest):
+        # Check if already pointing to the exact same source (and not broken)
+        if _is_link_or_junction(dest) and dest.exists():
             try:
                 if dest.resolve() == source.resolve() and not copy_mode:
                     return f"unchanged (already linked): {dest}"
@@ -123,7 +137,7 @@ def install_to_target(
 
 
 def uninstall_from_target(dest: pathlib.Path, dry_run: bool = False) -> str:
-    if not dest.exists() and not dest.is_symlink():
+    if not _path_present(dest):
         return f"not installed: {dest}"
     if dry_run:
         return f"dry-run (remove): {dest}"
