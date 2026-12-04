@@ -12,7 +12,13 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        python-version: ["3.9", "3.12"]
+        python-version: ["3.11", "3.13"]
+        include:
+          # Also verify Python 3.10 fallback path (without stdlib tomllib)
+          - os: macos-latest
+            python-version: "3.10"
+          - os: windows-latest
+            python-version: "3.10"
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -39,5 +45,5 @@ jobs:
           node bin/giterview.mjs --version
           node bin/giterview.mjs --help
           node bin/giterview.mjs install --all --dry-run
-          node bin/giterview.mjs analyze . --format json --max-chars 6000 > /dev/null || node bin/giterview.mjs analyze . --format json --max-chars 6000
+          node bin/giterview.mjs analyze . --format json --max-chars 6000 > /dev/null
         shell: bash

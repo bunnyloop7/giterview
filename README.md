@@ -1,32 +1,99 @@
 # giterview
 
-**Git + Interview** — a clean-room, cross-agent coding skill that analyzes any local repository or Git URL in read-only mode and helps you learn and articulate its core architectural decisions.
+[![CI](https://github.com/bunnyloop7/giterview/actions/workflows/ci.yml/badge.svg)](https://github.com/bunnyloop7/giterview/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+[![Zero Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](#key-design-highlights)
+[![Agents](https://img.shields.io/badge/agents-Antigravity%20%7C%20Claude%20%7C%20Codex%20%7C%20OpenCode%20%7C%20Grok-purple.svg)](#installation)
+
+**Git + Interview** — a clean-room, read-only, cross-agent coding skill that turns any local repository or Git URL into a **cached architecture Q&A** or an **interactive design interview**, grounded strictly in real files, symbols, and Git commits.
 
 Works across **Antigravity**, **Claude Code**, **OpenAI Codex**, **OpenCode**, **Grok Build**, and any agent supporting the [Agent Skills](https://agentskills.io) standard.
 
 ---
 
+## Quick Start (One Command)
+
+Install into all 5 coding agents with no manual cloning:
+
+```bash
+# Option A: Direct npx CLI (GitHub — works today on Windows PowerShell, macOS, Linux)
+npx github:bunnyloop7/giterview
+
+# Option B: Universal skills CLI
+npx skills add bunnyloop7/giterview -g -a antigravity -a claude-code -a codex -a opencode -a grok
+```
+
+Then ask your coding agent in any language:
+
+```text
+Use giterview on this repository.
+Start a giterview interview on https://github.com/pallets/flask
+```
+
+---
+
 ## Why `giterview`?
 
-Reading a codebase top-to-bottom is slow, and asking an AI to "explain this repo" usually produces generic summaries. `giterview` extracts real architectural signals first (Git history, multi-language import graphs, entrypoints, design docs, dependencies), caches a shared architecture map once per commit, and lets you learn in two token-efficient modes:
+| | Generic *"Explain this repo"* prompt | `giterview` |
+|---|---|---|
+| **Grounding** | Often skims README and guesses | Extracts Git history, multi-language import graphs, hubs/orchestrators, entrypoints, and cites `file:line`, symbol, and commit SHA |
+| **Token Cost** | Re-reads files every session | Builds `<repo>/.giterview/map.md` once per `HEAD` commit and reuses it across Q&A and Interview modes |
+| **Active Retention** | Passive summary you forget in 5 minutes | Interactive Interview mode hides the answer, escalates constraints turn-by-turn, and compares your design against the real code |
+| **Repo Safety** | May run scripts or leave scratch files | 100% read-only (never executes repo code/hooks), blocks symlink escapes, prompt-injection aware, auto-registers `.giterview/` in `.git/info/exclude` |
 
-1. **Q&A Explanation Mode *(default)***:
-   Outputs **5–10 core architectural decisions** in one pass using a strict structure:
-   `Question (Problem) → Constraints → Actual Design (Answer) → Alternatives & Tradeoffs → Exact File · Symbol · Commit Evidence`.
-2. **Interactive Interview Mode**:
-   Turns the same cached architecture map into a one-question-at-a-time design interview. It hides the repository's actual solution, adds realistic constraints step-by-step as you answer, offers graduated help (**Hint → A/B/C Choices**) if you get stuck, and closes with concrete feedback, exact code references, and a session log.
+---
+
+## Two Learning Modes (Sharing One Cached Map)
+
+### 1. Q&A Explanation Mode *(default)*
+Outputs **5–10 core architectural decisions** in a single structured pass:
+
+```markdown
+## D1. Tree-Only Git History on Blobless Partial Clones
+- **Question (Problem)**: Remote URLs are cloned with `--filter=blob:none` for speed,
+  but running `git log --shortstat` forces Git to lazily download hundreds of historical blobs.
+- **Constraints**: Must stay fast on large remote repos within a strict timeout without extra tools.
+- **Actual Design (Answer)**: Detect `remote.*.promisor = true` and automatically switch commit
+  sizing from `--shortstat` to tree-only `--name-only` (0 historical blob fetches).
+- **Alternatives & Tradeoffs**: Shallow clones (`--depth=50`) lose initial architecture commits;
+  tree-only mode keeps full commit history while trading exact line counts for zero network stalls.
+- **Evidence**: `skills/giterview/scripts/analyze_repo.py:L670-L735` (`is_partial_clone`, `extract_git_history`), commit `67c17a1`
+```
+
+### 2. Interactive Interview Mode
+Reuses the exact same `map.md` without spoiling the repository's answer:
+
+```markdown
+### Interview Question 1/4: Local Cache Without Polluting Target Repos
+Scenario: Your analysis tool writes a reusable `map.md` and `log.md` inside any Git repo
+a user inspects—including repos they don't own. How would you store these files so `git status`
+stays completely clean without modifying `.gitignore`?
+
+> User: Put them in `.giterview/` and add `.giterview/` to `.git/info/exclude`.
+
+Good call — keeping ignore rules repo-local avoids dirtying tracked files.
+New Constraint: The user runs your tool inside a `git worktree`, where `.git` is a file
+(`gitdir: ...`) instead of a directory. How would you locate the exclude file reliably?
+
+> User: Ask Git itself via `git rev-parse --git-path info/exclude`.
+
+### Debrief
+- Matches actual implementation: `ensure_git_exclude()` in `skills/giterview/scripts/analyze_repo.py`
+- Bonus edge case handled in code: idempotent deduplication + trailing newline guard.
+```
+
+*(If you get stuck at any step, ask for a **hint** first, then neutral **A/B/C choices**.)*
 
 ---
 
 ## Key Design Highlights
 
-- **Shared Architecture Cache (Token-Efficient)**: Stores `<repo>/.giterview/map.md` (keyed by `HEAD` commit) and `<repo>/.giterview/log.md` (append-only session log). Switching between Q&A and Interview mode reuses `map.md` without re-scanning the codebase.
-- **Zero Git Pollution**: Automatically registers `.giterview/` in `<gitdir>/info/exclude` (including Git worktrees), leaving the target repository's `git status` and `.gitignore` untouched.
+- **Shared Architecture Cache (Token-Efficient)**: Stores `<repo>/.giterview/map.md` (keyed by `HEAD` commit) and `<repo>/.giterview/log.md` (append-only session log). Fast `--check-cache-only` exits immediately on cache hits.
+- **Zero Git Pollution**: Automatically registers `.giterview/` in `<gitdir>/info/exclude` (including Git worktrees), leaving `git status` and `.gitignore` untouched.
 - **Cross-Platform Analyzer (`bash`-free)**: `skills/giterview/scripts/analyze_repo.py` uses only the Python 3.9+ standard library and runs identically on Windows (PowerShell), macOS, and Linux.
 - **Multi-Language Static Analysis**: Extracts entrypoints, external dependencies, and internal import graphs (hub & orchestrator modules) across **JavaScript/TypeScript, Python, Go, Rust, Java/Kotlin, and C/C++**, combined with Git history signals (initial commits, architecture commits, largest commits, and hot files).
-- **Large-Repo Safe**: Filters lockfiles, vendor/build directories, minified/generated files, binaries, and tests from core graph/hot-file rankings, and enforces deterministic `--max-chars` and `--max-files` budgets.
+- **Large-Repo Safe**: Prioritizes core source directories (`src/`, `lib/`, `pkg/`, `internal/`, etc.), filters lockfiles, vendor/build outputs, binaries, and tests from core rankings, and enforces deterministic `--max-chars` and `--max-files` budgets.
 - **Strictly Read-Only & Prompt-Injection Aware**: Never executes target repository code, installers, build scripts, tests, or Git hooks (`core.hooksPath`, `core.fsmonitor=false`, `core.symlinks=false`, `protocol.ext.allow=never`). Rejects symlink escapes outside the repository root and treats all repository text as untrusted data.
-- **Fast Partial-Clone History**: Automatically detects `--filter=blob:none` promisor clones and switches Git history analysis to tree-only `--name-only` mode so large remote repositories never stall downloading historical blobs.
 - **Low Trigger Noise**: Scoped skill metadata prevents accidental activation during routine coding, bug fixing, or PR reviews.
 
 ---
@@ -52,8 +119,10 @@ Install into all 5 agents directly from GitHub (copies skill files safely out of
 
 ```bash
 npx github:bunnyloop7/giterview
-# Or select specific agents / replace existing:
+# Select specific agents or overwrite existing installs:
 npx github:bunnyloop7/giterview install --agents antigravity,claude,codex,opencode,grok --force
+# Uninstall anytime:
+npx github:bunnyloop7/giterview install --all --uninstall
 # Once published to npm:
 npx giterview
 ```
@@ -92,24 +161,18 @@ python scripts/install.py --all --uninstall
 
 Responses automatically match your prompt language (falling back to English if ambiguous).
 
-### 1. Current Repository — Q&A Explanation Mode (Default)
 ```text
+# 1. Current repository — Q&A Explanation Mode (default)
 Use giterview on this repository.
-```
 
-### 2. Interactive Interview Mode
-```text
+# 2. Interactive Interview Mode
 Start a giterview interview on this repo.
-```
 
-### 3. Local Path or Remote Git URL
-```text
+# 3. Local path or remote Git URL
 Use giterview to explain https://github.com/pallets/flask
 Use giterview interview mode on /path/to/local/repo
-```
 
-### 4. Force Cache Refresh or Focus on a Subsystem
-```text
+# 4. Force cache refresh or focus on a specific subsystem
 Use giterview --refresh on this repo, focusing on the storage engine.
 ```
 
@@ -117,16 +180,19 @@ Use giterview --refresh on this repo, focusing on the storage engine.
 
 ## Standalone Analyzer CLI
 
-You can also run the read-only repository analyzer directly from any terminal (Windows PowerShell, macOS, Linux):
+Run the read-only analyzer directly from any terminal (Windows PowerShell, macOS, Linux):
 
 ```bash
-# Analyze current directory (Markdown output, registers .giterview/ in .git/info/exclude)
+# Via npx CLI wrapper (no clone required)
+npx github:bunnyloop7/giterview analyze . --ensure-exclude
+
+# Or directly via Python (zero third-party dependencies)
 python skills/giterview/scripts/analyze_repo.py . --ensure-exclude
 
 # Fast cache check: exits immediately if .giterview/map.md already matches HEAD
 python skills/giterview/scripts/analyze_repo.py . --ensure-exclude --check-cache-only
 
-# Analyze a remote Git URL (uses partial clone --filter=blob:none; pulls if already cached)
+# Analyze a remote Git URL (partial clone --filter=blob:none; pulls if already cached)
 python skills/giterview/scripts/analyze_repo.py https://github.com/owner/repo --format markdown
 
 # Machine-readable JSON output with custom character/file budgets
