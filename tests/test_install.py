@@ -9,11 +9,32 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
 import install  # noqa: E402
+
+NODE = shutil.which("node")
+NODE_CLI = str(REPO_ROOT / "bin" / "giterview.mjs")
+
+
+def _make_skill(base: pathlib.Path, name: str, body: str) -> pathlib.Path:
+    src = base / name
+    (src / "scripts" / "__pycache__").mkdir(parents=True)
+    (src / "SKILL.md").write_bytes(f"---\nname: giterview\n---\n{body}\n".encode("utf-8"))
+    (src / "scripts" / "analyze_repo.py").write_bytes(f"BODY = {body!r}\n".encode("utf-8"))
+    (src / "scripts" / "__pycache__" / "analyze_repo.cpython-39.pyc").write_bytes(b"bytecode")
+    return src
+
+
+def _run_node(*args: str) -> str:
+    assert NODE is not None
+    res = subprocess.run(
+        [NODE, NODE_CLI, *args], capture_output=True, text=True, encoding="utf-8", check=True
+    )
+    return res.stdout
 
 
 class TestInstallScript(unittest.TestCase):
@@ -124,6 +145,121 @@ class TestInstallScript(unittest.TestCase):
             self.assertIn("[grok] removed:", res_rm.stdout)
             for agent in ("antigravity", "claude", "codex", "opencode", "grok"):
                 self.assertFalse(targets[agent].exists())
+
+
+class TestInstallUpgrades(unittest.TestCase):
+    """Copied installs carry a version marker so re-running the installer can upgrade them safely."""
+
+    def test_digest_format_is_pinned(self) -> None:
+        # LEGACY_RELEASE_DIGESTS in both installers depend on this exact algorithm.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = _make_skill(pathlib.Path(tmp), "skill", "v1")
+            (root / install.MARKER_NAME).write_bytes(b"ignored")
+            self.assertEqual(install._skill_files(root), ["SKILL.md", "scripts/analyze_repo.py"])
+            self.assertEqual(
+                install.skill_tree_digest(root),
+                "sha256:5f29b9ae309290da9d68cb5ba860e66d315275544faed738a660af2bd4872af4",
+            )
+
+    def test_copy_writes_marker_without_bytecode_and_rerun_is_noop(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            src = _make_skill(pathlib.Path(tmp), "src", "v1")
+            dest = pathlib.Path(tmp) / "home" / "skills" / "giterview"
+            self.assertIn("copied:", install.install_to_target(src, dest, copy_mode=True, version="1.0.0"))
+            self.assertFalse((dest / "scripts" / "__pycache__").exists())
+            marker = install.read_install_marker(dest)
+            self.assertEqual(marker, {"version": "1.0.0", "digest": install.skill_tree_digest(src)})
+            self.assertIn(
+                "unchanged (up to date, v1.0.0)",
+                install.install_to_target(src, dest, copy_mode=True, version="1.0.0"),
+            )
+
+    def test_pristine_copy_is_upgraded_but_modified_copy_is_kept(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = pathlib.Path(tmp)
+            old_src, new_src = _make_skill(base, "old", "v1"), _make_skill(base, "new", "v2")
+            dest = base / "home" / "skills" / "giterview"
+            install.install_to_target(old_src, dest, copy_mode=True, version="1.0.0")
+
+            dry = install.install_to_target(new_src, dest, copy_mode=True, dry_run=True, version="1.1.0")
+            self.assertIn("dry-run (upgrade v1.0.0 -> v1.1.0, copy)", dry)
+            self.assertEqual(install.skill_tree_digest(dest), install.skill_tree_digest(old_src))
+
+            msg = install.install_to_target(new_src, dest, copy_mode=True, version="1.1.0")
+            self.assertIn("upgraded v1.0.0 -> v1.1.0, copied:", msg)
+            self.assertEqual(install.skill_tree_digest(dest), install.skill_tree_digest(new_src))
+
+            (dest / "SKILL.md").write_bytes(b"local edits\n")
+            msg = install.install_to_target(old_src, dest, copy_mode=True, version="1.2.0")
+            self.assertIn("skipped (modified since install", msg)
+            self.assertEqual((dest / "SKILL.md").read_bytes(), b"local edits\n")
+
+            install.install_to_target(old_src, dest, copy_mode=True, force=True, version="1.2.0")
+            self.assertEqual(install.skill_tree_digest(dest), install.skill_tree_digest(old_src))
+
+    def test_newer_install_is_not_downgraded(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = pathlib.Path(tmp)
+            dest = base / "home" / "skills" / "giterview"
+            install.install_to_target(_make_skill(base, "future", "v9"), dest, copy_mode=True, version="9.0.0")
+            msg = install.install_to_target(_make_skill(base, "old", "v1"), dest, copy_mode=True, version="1.0.0")
+            self.assertIn("skipped (installed v9.0.0 is newer than v1.0.0", msg)
+
+    def test_unmarked_copy_needs_force_unless_it_is_a_known_release(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = pathlib.Path(tmp)
+            legacy, src = _make_skill(base, "legacy", "v0"), _make_skill(base, "src", "v1")
+            dest = base / "home" / "skills" / "giterview"
+            shutil.copytree(legacy, dest)  # what a pre-marker release left behind
+
+            msg = install.install_to_target(src, dest, copy_mode=True, version="1.0.0")
+            self.assertIn("skipped (exists without a giterview version marker", msg)
+
+            known = {install.skill_tree_digest(legacy): "0.9.0"}
+            with mock.patch.object(install, "LEGACY_RELEASE_DIGESTS", known):
+                msg = install.install_to_target(src, dest, copy_mode=True, version="1.0.0")
+            self.assertIn("upgraded v0.9.0 -> v1.0.0, copied:", msg)
+
+    def test_legacy_digests_match_between_installers(self) -> None:
+        node_text = (REPO_ROOT / "bin" / "giterview.mjs").read_text(encoding="utf-8")
+        node_block = node_text.split("LEGACY_RELEASE_DIGESTS = new Map([", 1)[1].split("]);", 1)[0]
+        node_pairs = dict(
+            (item.split('"')[1], item.split('"')[3]) for item in node_block.split("[")[1:]
+        )
+        self.assertEqual(node_pairs, install.LEGACY_RELEASE_DIGESTS)
+        self.assertIn("0.1.0", node_pairs.values())
+
+    @unittest.skipIf(NODE is None, "node not installed")
+    def test_node_and_python_installers_share_marker_and_digest(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = pathlib.Path(tmp)
+            home = base / "home"
+            dest = install.default_agent_targets(home)["grok"]
+            source_digest = install.skill_tree_digest(install.repo_skill_source())
+
+            # Node copy -> Python reads the marker and agrees on the digest.
+            self.assertIn("[grok] copied:", _run_node("install", "--agents", "grok", "--home", str(home)))
+            marker = install.read_install_marker(dest)
+            self.assertIsNotNone(marker)
+            self.assertEqual(marker["digest"], install.skill_tree_digest(dest))
+            self.assertEqual(marker["digest"], source_digest)
+            self.assertIn("unchanged (up to date", _run_node("install", "--agents", "grok", "--home", str(home)))
+
+            # A pristine older copy written by the Python installer is upgraded by Node.
+            install.uninstall_from_target(dest)
+            install.install_to_target(_make_skill(base, "old", "v0"), dest, copy_mode=True, version="0.0.1")
+            out = _run_node("install", "--agents", "grok", "--home", str(home))
+            self.assertIn("[grok] upgraded v0.0.1 -> v", out)
+            self.assertEqual(install.skill_tree_digest(dest), source_digest)
+
+            # Node keeps modified and newer copies unless --force is given.
+            (dest / "SKILL.md").write_bytes(b"local edits\n")
+            self.assertIn("skipped (modified since install", _run_node("install", "--agents", "grok", "--home", str(home)))
+            install.uninstall_from_target(dest)
+            install.install_to_target(_make_skill(base, "future", "v9"), dest, copy_mode=True, version="99.0.0")
+            out = _run_node("install", "--agents", "grok", "--home", str(home))
+            self.assertIn("skipped (installed v99.0.0 is newer than", out)
+            self.assertIn("[grok] copied:", _run_node("install", "--agents", "grok", "--force", "--home", str(home)))
 
 
 if __name__ == "__main__":
