@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import os
 import pathlib
 import shutil
@@ -16,7 +17,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from typing import Dict, Iterator, List, Optional
+from typing import Any, Dict, Iterator, List, Optional
+from unittest import mock
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = REPO_ROOT / "skills" / "giterview" / "scripts"
@@ -420,6 +422,40 @@ class TestOutputAndWriteSafety(unittest.TestCase):
                 rc = analyze_repo.main([str(repo), "--show-commit", sha, "--format", "json"])
             self.assertEqual(rc, 0)
             self.assertIn(sha, stdout.getvalue())
+
+    def test_commit_messages_cannot_reorder_text_with_unicode_controls(self) -> None:
+        rlo, lri, csi = chr(0x202E), chr(0x2066), chr(0x9B)
+        self.assertEqual(analyze_repo.sanitize_text("a" + rlo + "b" + chr(0x85) + "c" + csi), "ab c")
+        with tempfile.TemporaryDirectory() as tmp:
+            fx = GitFixture(pathlib.Path(tmp))
+            repo = fx.make_repo("bidi", commits=1)
+            (repo / "src" / "core.py").write_text("VALUE = 2\n", encoding="utf-8")
+            fx.git(repo, "add", "-A")
+            fx.git(repo, "commit", "-q", "-m", f"refactor: notes{rlo}txt.exe", "-m", f"body {lri}text{csi}")
+            commit = analyze_repo.show_commit(str(repo), fx.head(repo))["commit"]
+            report = json.dumps(analyze_repo.analyze_repository(str(repo)), ensure_ascii=False)
+        self.assertEqual(commit["subject"], "refactor: notestxt.exe")
+        self.assertEqual(commit["body"], ["body text"])
+        self.assertIn("refactor: notestxt.exe", report)
+        for control in (rlo, lri, csi):
+            self.assertNotIn(control, report)
+
+    def test_cache_is_unsafe_when_git_cannot_check_tracked_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fx = GitFixture(pathlib.Path(tmp))
+            repo = fx.make_repo("unreadable_index", commits=1)
+            real_run_git = analyze_repo.run_git
+
+            def ls_files_times_out(args: Any, *rest: Any, **kwargs: Any) -> subprocess.CompletedProcess:
+                if list(args[:1]) == ["ls-files"]:
+                    return subprocess.CompletedProcess(["git", *args], 124, "", "git timed out after 120s")
+                return real_run_git(args, *rest, **kwargs)
+
+            self.assertTrue(analyze_repo.inspect_cache(repo, fx.head(repo), is_git=True)["safe_to_write"])
+            with mock.patch.object(analyze_repo, "run_git", side_effect=ls_files_times_out):
+                cache = analyze_repo.inspect_cache(repo, fx.head(repo), is_git=True)
+            self.assertFalse(cache["safe_to_write"])
+            self.assertIn("could not check", cache["unsafe_reason"])
 
 
 if __name__ == "__main__":

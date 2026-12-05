@@ -25,6 +25,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import threading
 import time
 import urllib.parse
 import warnings
@@ -45,6 +46,8 @@ for _stream in (sys.stdout, sys.stderr):
             pass
 
 MAX_READ_BYTES = 256 * 1024
+# Stack size of the thread that runs ast.parse() (see _python_import_statements).
+PARSE_STACK_BYTES = 64 * 1024 * 1024
 DEFAULT_MAX_CHARS = 24000
 DEFAULT_MAX_FILES = 2000
 GIT_TIMEOUT_SECONDS = 120
@@ -272,7 +275,13 @@ GIT_URL_RE = re.compile(
     re.IGNORECASE,
 )
 
-CONTROL_CHAR_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+# Invisible Unicode bidi controls (ALM, LRM, RLM, LRE..RLO, LRI..PDI) that reorder displayed text.
+BIDI_CONTROL_CHARS = "".join(
+    chr(c) for c in (0x061C, 0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A))
+)
+# Removed from untrusted text: C0/C1 controls and bidi controls. Tab, newline, CR, and NEL are kept
+# here because sanitize_text() collapses all whitespace into single spaces.
+CONTROL_CHAR_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x84\x86-\x9f" + BIDI_CONTROL_CHARS + "]")
 
 # Characters that could break Markdown structure, forge the untrusted-data markers, or visually
 # reorder text when a repository-controlled file name is printed: C0/C1 controls (including
@@ -780,7 +789,10 @@ def _cache_unsafe_reason(
             return f".giterview/{path.name} is not a regular file"
     if is_git:
         tracked = run_git(["ls-files", "-z", "--", ".giterview"], cwd=repo_root)
-        if tracked.returncode == 0 and tracked.stdout.strip("\x00").strip():
+        if tracked.returncode != 0:
+            # Fail closed: an index that cannot be read may still list a tracked cache file.
+            return "Git could not check whether .giterview contains tracked files"
+        if tracked.stdout.strip("\x00").strip():
             return ".giterview contains files tracked by Git (writing would modify the repository)"
     return None
 
@@ -1606,6 +1618,59 @@ def _resolve_relative(base_rel: str, spec: str, lookup: Dict[str, str]) -> Optio
     return None
 
 
+_PARSE_THREAD_LOCK = threading.Lock()
+ImportStatement = Tuple[str, int, Optional[List[str]]]
+
+
+def _python_import_statements(text: str) -> Optional[List[ImportStatement]]:
+    """Return ``(module, level, names)`` per import statement, or None if ``text`` does not parse.
+
+    ``names`` is None for ``import a.b`` and the imported names for ``from x import a, b``.
+
+    ast.parse() recurses in C on nested expressions. CPython's own depth limits fit the 8 MB
+    main-thread stack of Linux and macOS, but Windows gives python.exe a much smaller stack, so
+    Python 3.9/3.10 there crash outright (no exception) on crafted sources such as
+    ``x = ----...1``. Parsing on a thread with a large explicit stack keeps those limits ordinary
+    exceptions on every platform, and the deep tree is also freed on that thread.
+    """
+    outcome: Dict[str, Any] = {}
+
+    def work() -> None:
+        try:
+            with warnings.catch_warnings():
+                # Target files may trigger SyntaxWarning/DeprecationWarning; they are not our output.
+                warnings.simplefilter("ignore")
+                tree = ast.parse(text)
+            found: List[ImportStatement] = []
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    found.extend((alias.name, 0, None) for alias in node.names)
+                elif isinstance(node, ast.ImportFrom):
+                    found.append((node.module or "", node.level or 0, [alias.name for alias in node.names]))
+            outcome["imports"] = found
+        except (SyntaxError, ValueError, RecursionError, MemoryError):
+            pass  # invalid source, NUL bytes (ValueError before 3.12), or parser depth/size limits
+        except Exception as exc:  # unexpected: re-raised below for the caller's per-file isolation
+            outcome["error"] = exc
+
+    with _PARSE_THREAD_LOCK:
+        try:
+            previous = threading.stack_size(PARSE_STACK_BYTES)
+        except (ValueError, RuntimeError):
+            return None  # stack size not adjustable here: use the regex scan rather than risk a crash
+        try:
+            worker = threading.Thread(target=work, name="giterview-ast-parse", daemon=True)
+            worker.start()
+        except RuntimeError:
+            return None
+        finally:
+            threading.stack_size(previous)
+    worker.join()
+    if "error" in outcome:
+        raise outcome["error"]
+    return outcome.get("imports")
+
+
 def _parse_python_imports(text: str, rel: str, lookup: Dict[str, str], py_module_map: Dict[str, str]) -> Set[str]:
     targets: Set[str] = set()
     rel_parts = rel.rsplit(".", 1)[0].split("/")
@@ -1631,34 +1696,23 @@ def _parse_python_imports(text: str, rel: str, lookup: Dict[str, str], py_module
             return lookup[f"src/{slash}"]
         return None
 
-    try:
-        with warnings.catch_warnings():
-            # Target files may trigger SyntaxWarning/DeprecationWarning; they are not our output.
-            warnings.simplefilter("ignore")
-            tree = ast.parse(text)
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                for alias in node.names:
-                    hit = resolve_module(alias.name, 0)
-                    if hit:
-                        targets.add(hit)
-            elif isinstance(node, ast.ImportFrom):
-                mod = node.module or ""
-                hit = resolve_module(mod, node.level or 0)
-                if hit:
-                    targets.add(hit)
-                else:
-                    for alias in node.names:
-                        sub = f"{mod}.{alias.name}" if mod else alias.name
-                        sub_hit = resolve_module(sub, node.level or 0)
-                        if sub_hit:
-                            targets.add(sub_hit)
-    except (SyntaxError, ValueError, RecursionError, MemoryError):
-        # Invalid source, NUL bytes (ValueError before 3.12), or parser depth/size limits.
+    statements = _python_import_statements(text)
+    if statements is None:
+        # Source that does not parse: fall back to a line-based import scan.
         for m in re.finditer(r"^\s*(?:from|import)\s+([A-Za-z0-9_.]+)", text, re.MULTILINE):
             hit = resolve_module(m.group(1), 0)
             if hit:
                 targets.add(hit)
+        return targets
+    for module, level, names in statements:
+        hit = resolve_module(module, level)
+        if hit:
+            targets.add(hit)
+        elif names is not None:  # `from module import name` may name a submodule
+            for name in names:
+                sub_hit = resolve_module(f"{module}.{name}" if module else name, level)
+                if sub_hit:
+                    targets.add(sub_hit)
     return targets
 
 
@@ -2361,19 +2415,57 @@ def render_commit_markdown(
 
 
 def commit_json(result: Dict[str, Any], max_chars: int) -> str:
-    """Serialize show_commit() output, dropping files then body lines to fit max_chars."""
+    """Serialize show_commit() output, shrinking it step by step until it fits max_chars.
+
+    The repository root is shortened first, then body lines and files are cut, then notes and the
+    subject. If even that is too long, a minimal object with the commit id is returned, so the
+    output stays valid JSON even when no form fits.
+    """
     text = json.dumps(result, ensure_ascii=False, indent=2)
     if max_chars <= 0 or len(text) <= max_chars:
         return text
     trimmed = json.loads(text)
-    commit = trimmed["commit"]
+    meta, commit = trimmed["meta"], trimmed["commit"]
     while len(commit["files"]) > 10 and len(text) > max_chars:
         commit["files"] = commit["files"][: len(commit["files"]) // 2]
         text = json.dumps(trimmed, ensure_ascii=False, indent=2)
-    if len(text) > max_chars:
-        commit["body"] = commit["body"][:5]
-        commit["body_truncated"] = True
-    return json.dumps(trimmed, ensure_ascii=False, separators=(",", ":"))
+    if len(text) <= max_chars:
+        return text
+
+    trimmed["truncation"] = [f"reduced to fit --max-chars={max_chars} (files_total is the full count)"]
+
+    def keep_body_lines(limit: int) -> None:
+        if len(commit["body"]) > limit:
+            commit["body"] = commit["body"][:limit]
+            commit["body_truncated"] = True
+
+    def shorten_repo_root() -> None:
+        root = meta["repo_root"]
+        if len(root) > 80:
+            meta["repo_root"] = "..." + root[-77:]
+
+    reductions = (
+        lambda: None,  # compact separators only
+        shorten_repo_root,
+        lambda: keep_body_lines(5),
+        lambda: commit.update(files=commit["files"][:5]),
+        lambda: keep_body_lines(0),
+        lambda: commit.update(files=[]),
+        lambda: meta.update(notes=[]),
+        lambda: commit.update(subject=sanitize_text(commit["subject"], 80)),
+    )
+    for reduce in reductions:
+        reduce()
+        text = json.dumps(trimmed, ensure_ascii=False, separators=(",", ":"))
+        if len(text) <= max_chars:
+            return text
+    minimal = {
+        "schema_version": trimmed["schema_version"],
+        "untrusted_data_notice": trimmed["untrusted_data_notice"],
+        "commit": {"sha": commit["sha"], "short_sha": commit["short_sha"], "files_total": commit["files_total"]},
+        "truncation": [f"commit details omitted to fit --max-chars={max_chars}"],
+    }
+    return json.dumps(minimal, ensure_ascii=False, separators=(",", ":"))
 
 
 def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
