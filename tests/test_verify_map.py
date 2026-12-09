@@ -261,6 +261,26 @@ class TestScopedCacheAndCli(unittest.TestCase):
         self.assertFalse(whole["meta"]["cache"]["map_exists"])
         self.assertIn("auth-flow", analyze_repo.render_markdown(whole))
 
+    def test_large_map_above_16kb_still_hits_cache_and_oversized_map_reports_reason(self) -> None:
+        # Multi-byte UTF-8 maps with How It Runs + 8-10 decisions commonly exceed 16 KiB.
+        padding = "\n".join(f"- 설명 항목 {i}: 아키텍처와 제약 사항을 상세히 정리합니다." for i in range(350))
+        large_map = _map(self.head, f"- `src/engine.py:L4-L6` (`Engine`)\n{padding}")
+        self.assertGreater(len(large_map.encode("utf-8")), 16 * 1024)
+        self.assertLess(len(large_map.encode("utf-8")), analyze_repo.MAP_MAX_BYTES)
+        _write(self.repo, ".giterview/map.md", large_map)
+
+        report = analyze_repo.analyze_repository(str(self.repo), check_cache_only=True)
+        self.assertTrue(report["cache_hit_fast_exit"])
+        self.assertTrue(report["meta"]["cache"]["cache_valid"])
+        self.assertTrue(report["meta"]["cache"]["verification"]["ok"])
+
+        oversized = _map(self.head, "x" * (analyze_repo.MAP_MAX_BYTES + 1024))
+        _write(self.repo, ".giterview/map.md", oversized)
+        too_big = analyze_repo.analyze_repository(str(self.repo), check_cache_only=True)
+        self.assertFalse(too_big["cache_hit_fast_exit"])
+        self.assertFalse(too_big["meta"]["cache"]["cache_valid"])
+        self.assertIn("larger than", too_big["meta"]["cache"]["invalid_reason"] or "")
+
     def test_map_with_wrong_citations_is_not_reused(self) -> None:
         bad = _map(self.head, "- `src/engine.py:L4-L400` (`Engine`), `src/ghost.py:L1`")
         _write(self.repo, ".giterview/map.md", bad)

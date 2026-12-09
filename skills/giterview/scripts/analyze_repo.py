@@ -51,6 +51,8 @@ for _stream in (sys.stdout, sys.stderr):
 MAX_READ_BYTES = 256 * 1024
 # Import graph, env-var, and route extraction read each source file up to this size.
 GRAPH_READ_BYTES = 512 * 1024
+# Cached maps (.giterview/map*.md) are read up to this size for both cache inspection and verification.
+MAP_MAX_BYTES = 512 * 1024
 # Stack size of the thread that runs ast.parse() (see _python_import_statements).
 PARSE_STACK_BYTES = 64 * 1024 * 1024
 DEFAULT_MAX_CHARS = 24000
@@ -1037,8 +1039,12 @@ def inspect_cache(
     if not map_path.is_file() or not is_safe_repo_file(map_path, repo_root):
         return info
     info["map_exists"] = True
-    text = read_text_safely(map_path, max_bytes=16 * 1024, repo_root=repo_root)
+    text = read_text_safely(map_path, max_bytes=MAP_MAX_BYTES, repo_root=repo_root)
+    if text is None:
+        info["invalid_reason"] = f"map is unreadable or larger than {MAP_MAX_BYTES} bytes"
+        return info
     if not text:
+        info["invalid_reason"] = "map is empty"
         return info
     val = parse_front_matter(text).get("head_commit")
     if val:
@@ -1047,6 +1053,8 @@ def inspect_cache(
         info["cache_valid"] = info["map_head_commit"] == head_sha
         if not info["cache_valid"]:
             info["invalid_reason"] = "map head_commit differs from HEAD"
+    elif head_sha:
+        info["invalid_reason"] = "map is missing front matter head_commit"
     return info
 
 
@@ -4175,7 +4183,6 @@ def commit_json(result: Dict[str, Any], max_chars: int) -> str:
     return json.dumps(minimal, ensure_ascii=False, separators=(",", ":"))
 
 
-MAP_MAX_BYTES = 512 * 1024
 CITED_FILE_MAX_BYTES = 1024 * 1024
 MAX_CITATIONS = 400
 MAX_CITED_FILES = 60
