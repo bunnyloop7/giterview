@@ -2,12 +2,13 @@
 name: giterview
 description: >-
   Analyze a local repository or Git URL in read-only mode to learn and explain
-  its core architectural and design decisions via two modes sharing a cached
-  architecture map: Q&A Explanation mode (default) and Interactive Interview
-  mode. Use ONLY when the user explicitly invokes giterview or asks to study,
-  explain, or practice interviewing on a repository's architecture or design
-  decisions. Do NOT use for routine coding, bug fixes, feature implementation,
-  PR reviews, or simple file lookups.
+  its architecture, core concepts, and design decisions via three modes sharing
+  a cached architecture map: Overview/Summary mode, Q&A Explanation mode
+  (default), and Interactive Interview mode. Use ONLY when the user explicitly
+  invokes giterview or asks to study, summarize, explain, or practice
+  interviewing on a repository's architecture or design decisions. Do NOT use
+  for routine coding, bug fixes, feature implementation, PR reviews, or simple
+  file lookups.
 ---
 
 # Giterview — Architecture Q&A & Interview Coach
@@ -34,22 +35,26 @@ Help the user understand and articulate *why* a repository is designed the way i
 
 - **Output Language (Auto-Detected)**:
   - Match the language of the user's prompt first (including `map.md`, `log.md`, Q&A, interview turns, and help replies).
-  - If the prompt is language-neutral (e.g., just `giterview` or a Git URL), follow the user's OS/environment locale (also reported as `Preferred Language` / `meta.preferred_language` by `analyze_repo.py` — e.g., `ko`, `ja`, `zh`, `en`). Fall back to **English** if still undetermined.
+  - If the prompt is language-neutral (e.g., just `giterview` or a Git URL), follow the user's OS/environment locale (also reported as `Preferred Language` / `meta.preferred_language` by `analyze_repo.py` — e.g., `en`, `ko`, `ja`, `zh`, `es`, `pt`, `de`, `fr`). Fall back to **English** if still undetermined.
 - **Target Resolution**:
   - No target given → current working directory (`.`).
   - Local path → analyze that directory.
   - Git URL (`https://`, `http://`, `ssh://`, `git@`, etc.) → pass directly to `analyze_repo.py`, which performs `git clone --filter=blob:none` (or `git pull --ff-only` if already cloned) under `$GITERVIEW_CLONE_DIR` (default `~/.cache/giterview/repos`).
 - **Mode Selection**:
-  - **Bare Invocation (Interactive Setup)** → when the user invokes only `giterview` or `/giterview` (or `$giterview`) with no target, mode, or specific request: **Do NOT start scanning yet.** Ask a brief, friendly setup prompt in the user's language (see [mode-templates.md](./references/mode-templates.md)), marking every default option with `(Recommended)` (localized: `(추천)`, `(おすすめ)`, `(推荐)`):
+  - **Bare Invocation (Interactive Setup)** → when the user invokes only `giterview` or `/giterview` (or `$giterview`) with no target, mode, or specific request: **Do NOT start scanning yet.** Ask a brief, friendly setup prompt in the user's language (see [mode-templates.md](./references/mode-templates.md)), marking every default option with `(Recommended)` (localized: `(추천)`, `(おすすめ)`, `(推荐)`, `(Recomendado)`, `(Empfohlen)`, `(Recommandé)`):
     1. **Target**: Current project folder `.` `(Recommended)` — or a local path / Git URL to paste.
-    2. **Mode**: **Q&A Explanation** `(Recommended)` or **Interactive Interview**.
-    3. **Count**: Default (Q&A: 5–10 / Interview: 3–5) `(Recommended)` — or a custom number of decisions/questions.
+    2. **Mode**:
+       - **Overview / Summary** — big-picture structure, module map, data/control flow, and core concepts (like study notes before solving problems).
+       - **Q&A Explanation** `(Recommended)` — deep dive into core architectural decisions (problem, constraints, design, tradeoffs, evidence).
+       - **Interactive Interview** — 1 question at a time with progressive constraints (`hint` / `choices`).
+    3. **Count (for Q&A / Interview)**: Default (Q&A: 5–10 / Interview: 3–5) `(Recommended)` — or a custom number of decisions/questions.
     4. **Scope & Cache (optional)**: Whole repository + reuse valid cache `(Recommended)` — or a specific subsystem/topic focus, or `--refresh` to rebuild cache.
-    Let the user reply with just "default/recommended" or only the items they want to change. Once the user specifies a target, mode, or explicit request directly (e.g., `"giterview interview"`, `"explain this repo with giterview"`, `"giterview https://github.com/..."`), skip this prompt and proceed immediately.
-  - **Help / Usage Mode** → when the user asks how to use giterview or lists commands (`help`, `usage`, `commands`, `사용법`, `명령어`, `도움말`, `使い方`, `コマンド`, `ヘルプ`, `用法`, `命令`, `帮助`). **Do NOT run `analyze_repo.py` or scan the repository**; concisely summarize the modes (Q&A, Interview, Remote Git URL, `--refresh`, topic focus), in-interview controls (hint / choices), and CLI (`npx giterview --help`) in the user's language.
+    Let the user reply with just "default/recommended" or only the items they want to change. Once the user specifies a target, mode, or explicit request directly (e.g., `"giterview summary"`, `"giterview interview"`, `"explain this repo with giterview"`, `"giterview https://github.com/..."`), skip this prompt and proceed immediately.
+  - **Help / Usage Mode** → when the user asks how to use giterview or lists commands (`help`, `usage`, `commands`, `사용법`, `명령어`, `도움말`, `使い方`, `コマンド`, `ヘルプ`, `用法`, `命令`, `帮助`, `ayuda`, `ajuda`, `hilfe`, `aide`). **Do NOT run `analyze_repo.py` or scan the repository**; concisely summarize the modes (Overview/Summary, Q&A, Interview, Remote Git URL, `--refresh`, topic focus), in-interview controls (hint / choices), and CLI (`npx giterview --help`) in the user's language.
+  - **Overview / Summary Mode** → when the user asks for `overview`, `summary`, `brief`, `guide`, `concepts`, `structure`, `요약`, `개요`, `구조`, `개념`, `핵심정리`, `입문`, `概要`, `要約`, `まとめ`, `構造`, `概览`, `总结`, `摘要`, `结构`, `resumen`, `resumo`, `überblick`, `zusammenfassung`, `résumé`, `synthèse`, or similar.
   - **Default (unspecified mode, but request/target is given)** → **Q&A Explanation Mode**.
-  - **Interactive Interview Mode** → when the user asks for `interview`, `interactive`, `quiz`, `practice`, `drill`, `면접`, `인터뷰`, `퀴즈`, `연습`, `面接`, `インタビュー`, `クイズ`, `練習`, `面试`, `互动`, `测验`, `练习`, or similar.
-  - **Refresh** → if the user asks to refresh/re-analyze (`--refresh`, `재분석`, `새로고침`, `再分析`, `リフレッシュ`, `重新分析`, `刷新`), bypass existing `map.md` and rebuild it.
+  - **Interactive Interview Mode** → when the user asks for `interview`, `interactive`, `quiz`, `practice`, `drill`, `면접`, `인터뷰`, `퀴즈`, `연습`, `面接`, `インタビュー`, `クイズ`, `練習`, `面试`, `互动`, `测验`, `练习`, `entrevista`, `vorstellungsgespräch`, `entretien`, or similar.
+  - **Refresh** → if the user asks to refresh/re-analyze (`--refresh`, `재분석`, `새로고침`, `再分析`, `リフレッシュ`, `重新分析`, `刷新`, `reanalizar`, `aktualisieren`, `réanalyser`), bypass existing `map.md` and rebuild it.
 
 ## 3. Shared Analysis & Cache Workflow (Token-Efficient)
 
@@ -73,7 +78,18 @@ Always check the shared cache before reading source files:
    - Write `<repo>/.giterview/map.md` using the schema in [mode-templates.md](./references/mode-templates.md), recording 5–10 concrete architectural decisions (`D1`–`D10`) with real `file:line`, `symbol`, and `commit` evidence.
    - If the user's prompt specifies a narrower subsystem/topic focus, tailor the decisions to that area while noting the scope in `map.md`.
 
-## 4. Mode A — Q&A Explanation Mode (Default)
+## 4. Mode 0 — Overview / Summary Mode (Core Concepts & Structure)
+
+Present a clear, study-note style overview of the repository from `map.md` (see [mode-templates.md](./references/mode-templates.md)):
+1. **What & Why**: Concise purpose, primary language stack, and key external dependencies.
+2. **Directory & Module Map**: Entrypoints, hub modules (high fan-in), orchestrators (high fan-out), and subsystem boundaries.
+3. **End-to-End Flow**: 4–6 step data/control flow from input to output.
+4. **Core Concepts & Principles**: 3–6 foundational concepts, abstractions, or invariants a newcomer must understand to read the codebase, grounded in real `file:line` and symbol citations.
+5. **Key Decisions Preview**: 1-line index of `D1`–`DN` from `map.md`.
+
+After presenting the overview, append a brief session entry (`mode: overview`) to `<repo>/.giterview/log.md` and invite the user to dive deeper with **Q&A Explanation Mode** or test themselves in **Interactive Interview Mode** (reusing the same `map.md`).
+
+## 5. Mode A — Q&A Explanation Mode (Default)
 
 Present **5–10 core architectural decisions** from `map.md` in a single, structured response.
 
@@ -86,7 +102,7 @@ For each decision (`D1`..`DN`), follow this exact sequence (see [mode-templates.
 
 After presenting the Q&A, append a brief session entry to `<repo>/.giterview/log.md` and invite the user to either drill deeper into any `D#` or switch to **Interactive Interview Mode** (reusing the same `map.md`).
 
-## 5. Mode B — Interactive Interview Mode
+## 6. Mode B — Interactive Interview Mode
 
 Coach the user through **3–5 high-value decisions** (or the number requested) from `map.md`, **one question at a time**.
 
@@ -105,7 +121,7 @@ Coach the user through **3–5 high-value decisions** (or the number requested) 
      - Reveal the exact **file paths, symbols, and commit references** from `map.md`.
    - When the session finishes, give a concise overall debrief (strongest instincts, blind spots to review) and append the full session record to `<repo>/.giterview/log.md`.
 
-## 6. Quality & Verification Checklist
+## 7. Quality & Verification Checklist
 
 Before finalizing any output:
 - Every cited file path, symbol, and commit SHA was directly observed via `analyze_repo.py` output (including `--show-commit`) or file reads—never fabricated.

@@ -1,6 +1,6 @@
 interface:
   display_name: "Giterview"
-  short_description: "Learn and practice a repository's core architectural decisions via Q&A or interactive interview."
+  short_description: "Learn and practice a repository's architecture via Overview, Q&A, or Interactive Interview."
   default_prompt: "Use giterview to explain the core architectural decisions of this repository."
 
 policy:

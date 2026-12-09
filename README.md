@@ -44,9 +44,12 @@ Start a giterview interview on https://github.com/pallets/flask
 
 ---
 
-## Two Learning Modes (Sharing One Cached Map)
+## Three Learning Modes (Sharing One Cached Map)
 
-### 1. Q&A Explanation Mode *(default)*
+### 1. Overview / Summary Mode *(core concepts & structure)*
+Ideal as a study guide before diving into tradeoffs or interviews: summarizes the repository's **purpose, directory & module map, end-to-end data/control flow, core concepts/invariants (`file:line`), and a 1-line index of key decisions (`D1`–`DN`)**.
+
+### 2. Q&A Explanation Mode *(default)*
 Outputs **5–10 core architectural decisions** in a single structured pass:
 
 ```markdown
@@ -58,10 +61,10 @@ Outputs **5–10 core architectural decisions** in a single structured pass:
   sizing from `--shortstat` to tree-only `--name-only --no-renames` (0 historical blob fetches).
 - **Alternatives & Tradeoffs**: Shallow clones (`--depth=50`) lose initial architecture commits;
   tree-only mode keeps full commit history while trading exact line counts for zero network stalls.
-- **Evidence**: `skills/giterview/scripts/analyze_repo.py:L688-L696` (`is_partial_clone`), `L1140-L1340` (`extract_git_history`), commit `67c17a1`
+- **Evidence**: `skills/giterview/scripts/analyze_repo.py:L696-L704` (`is_partial_clone`), `L1148-L1348` (`extract_git_history`), commit `67c17a1`
 ```
 
-### 2. Interactive Interview Mode
+### 3. Interactive Interview Mode
 Reuses the exact same `map.md` without spoiling the repository's answer:
 
 ```markdown
@@ -181,20 +184,23 @@ npx giterview@latest
 Responses automatically match your prompt language (falling back to English if ambiguous).
 
 ```text
-# 0. Interactive target & mode chooser (asks current folder vs URL, Q&A vs Interview)
+# 0. Interactive target, mode & count chooser (asks current folder vs URL, Overview / Q&A / Interview)
 giterview
 
-# 1. Current repository — Q&A Explanation Mode (default)
+# 1. Overview / Summary Mode — structure, flow, and core concepts
+Summarize this repository's architecture with giterview.
+
+# 2. Current repository — Q&A Explanation Mode (default)
 Use giterview on this repository.
 
-# 2. Interactive Interview Mode
+# 3. Interactive Interview Mode
 Start a giterview interview on this repo.
 
-# 3. Local path or remote Git URL
+# 4. Local path or remote Git URL
 Use giterview to explain https://github.com/pallets/flask
 Use giterview interview mode on /path/to/local/repo
 
-# 4. Force cache refresh or focus on a specific subsystem
+# 5. Force cache refresh or focus on a specific subsystem
 Use giterview --refresh on this repo, focusing on the storage engine.
 ```
 
@@ -232,7 +238,7 @@ python skills/giterview/scripts/analyze_repo.py /path/to/repo --show-commit 67c1
 | Variable | Default | Description |
 |---|---|---|
 | `GITERVIEW_CLONE_DIR` | `~/.cache/giterview/repos` | Base directory where remote Git URLs are cloned and reused via `git pull --ff-only`. Overridden by `--clone-dir`. |
-| `GITERVIEW_LANG` | OS/locale auto-detect (`ko`, `en`, `ja`, `zh`) | Optional language override for `giterview --help` and `meta.preferred_language` when the prompt language is ambiguous. |
+| `GITERVIEW_LANG` | OS/locale auto-detect (`en`, `ko`, `ja`, `zh`, `es`, `pt`, `de`, `fr`) | Optional language override for `giterview --help` and `meta.preferred_language` when the prompt language is ambiguous. |
 
 ---
 

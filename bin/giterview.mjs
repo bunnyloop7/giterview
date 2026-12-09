@@ -304,6 +304,10 @@ function detectLanguage() {
     if (code === "ko" || code === "kor") return "ko";
     if (code === "ja" || code === "jpn") return "ja";
     if (code === "zh" || code === "chi" || code === "zho") return "zh";
+    if (code === "es" || code === "spa") return "es";
+    if (code === "pt" || code === "por") return "pt";
+    if (code === "de" || code === "deu" || code === "ger") return "de";
+    if (code === "fr" || code === "fra" || code === "fre") return "fr";
     if (code === "en" || code === "eng") return "en";
   }
   return "en";
@@ -331,7 +335,8 @@ function printHelp() {
   --home <경로>                   홈 디렉터리 임시 지정 (테스트용)
 
 에이전트 채팅 예시:
-  giterview                                (대상·모드 대화형 선택)
+  giterview                                (대상·모드·문항 수 대화형 선택)
+  giterview로 이 저장소 핵심 요약해줘      (핵심 요약 / 구조 정리 모드)
   giterview로 이 저장소 설명해줘           (Q&A 해설 모드)
   giterview 면접 모드 시작해줘             (인터랙티브 면접 모드)
   giterview https://github.com/owner/repo  (원격 Git 저장소 분석)
@@ -360,7 +365,8 @@ CLI 예시:
   --home <パス>                   ホームディレクトリを上書き (テスト用)
 
 エージェントチャット例:
-  giterview                                (対象・モードを対話形式で選択)
+  giterview                                (対象・モード・問題数を対話形式で選択)
+  giterview でこのリポジトリを要約して     (概要・要点まとめモード)
   giterview でこのリポジトリを説明して     (Q&A 解説モード)
   giterview 面接モードを始めて             (対話型面接モード)
   giterview https://github.com/owner/repo  (リモート Git リポジトリ解析)
@@ -389,13 +395,134 @@ CLI 例:
   --home <路径>                   覆盖主目录路径（用于测试）
 
 代理对话示例:
-  giterview                                （交互式选择目标与模式）
+  giterview                                （交互式选择目标、模式与题数）
+  用 giterview 总结这个仓库的核心结构      （核心概览 / 结构总结模式）
   用 giterview 讲解这个仓库的架构          （Q&A 讲解模式）
   用 giterview 开始面试模式                （互动面试模式）
   giterview https://github.com/owner/repo  （分析远程 Git 仓库）
   giterview --refresh                      （忽略缓存重新分析）
 
 CLI 示例:
+  npx giterview
+  npx giterview install --agents claude,codex,opencode --force
+  npx giterview analyze . --ensure-exclude`,
+
+    es: `giterview v${version} — Skill multi-agente de resumen, Q&A y entrevistas de arquitectura de repositorios
+
+Uso:
+  giterview [install] [opciones]  Instalar (o desinstalar) giterview en agentes de programación
+  giterview analyze [args...]     Ejecutar el analizador de solo lectura (requiere Python 3.9+)
+  giterview --version | --help
+
+Opciones de instalación:
+  --all                           Todos los 5 agentes: antigravity, claude, codex, opencode, grok (por defecto)
+  --agents <lista>                Destinos separados por comas: antigravity,claude,codex,opencode,grok,agents
+  --include-universal             Incluir también ~/.agents/skills/giterview
+  --link                          Crear enlace simbólico/junction en lugar de copiar (por defecto: copiar)
+  --force                         Reemplazar instalaciones modificadas o desconocidas (las copias sin cambios se actualizan solas)
+  --uninstall                     Eliminar giterview de los agentes seleccionados
+  --dry-run                       Mostrar acciones previstas sin modificar archivos
+  --home <ruta>                   Sobrescribir el directorio home (para pruebas)
+
+Ejemplos en el chat del agente:
+  giterview                                (Selector interactivo de destino, modo y cantidad)
+  Resume este repo con giterview           (Modo Resumen / Conceptos clave)
+  Explica este repo con giterview          (Modo Q&A)
+  Inicia una entrevista con giterview      (Modo Entrevista interactiva)
+  giterview https://github.com/owner/repo  (Analizar repositorio Git remoto)
+  giterview --refresh                      (Reconstruir caché ignorando map.md)
+
+Ejemplos de CLI:
+  npx giterview
+  npx giterview install --agents claude,codex,opencode --force
+  npx giterview analyze . --ensure-exclude`,
+
+    pt: `giterview v${version} — Skill multi-agente de resumo, Q&A e entrevistas de arquitetura de repositórios
+
+Uso:
+  giterview [install] [opções]    Instalar (ou desinstalar) giterview nos agentes de código
+  giterview analyze [args...]     Executar o analisador somente leitura (requer Python 3.9+)
+  giterview --version | --help
+
+Opções de instalação:
+  --all                           Todos os 5 agentes: antigravity, claude, codex, opencode, grok (padrão)
+  --agents <lista>                Destinos separados por vírgula: antigravity,claude,codex,opencode,grok,agents
+  --include-universal             Incluir também ~/.agents/skills/giterview
+  --link                          Criar link simbólico/junction em vez de copiar (padrão: copiar)
+  --force                         Substituir instalações modificadas ou desconhecidas (cópias intactas atualizam automaticamente)
+  --uninstall                     Remover giterview dos agentes selecionados
+  --dry-run                       Mostrar ações planejadas sem alterar arquivos
+  --home <caminho>                Substituir diretório home (para testes)
+
+Exemplos no chat do agente:
+  giterview                                (Seletor interativo de alvo, modo e quantidade)
+  Resuma este repo com giterview           (Modo Resumo / Conceitos principais)
+  Explique este repo com giterview         (Modo Q&A)
+  Inicie uma entrevista com giterview      (Modo Entrevista interativa)
+  giterview https://github.com/owner/repo  (Analisar repositório Git remoto)
+  giterview --refresh                      (Recriar cache ignorando map.md)
+
+Exemplos de CLI:
+  npx giterview
+  npx giterview install --agents claude,codex,opencode --force
+  npx giterview analyze . --ensure-exclude`,
+
+    de: `giterview v${version} — Agentenübergreifender Skill für Architektur-Überblick, Q&A und Interviews
+
+Verwendung:
+  giterview [install] [Optionen]  giterview in Coding-Agenten installieren (oder deinstallieren)
+  giterview analyze [Args...]     Schreibgeschützten Repo-Analyzer ausführen (Python 3.9+ erforderlich)
+  giterview --version | --help
+
+Installationsoptionen:
+  --all                           Alle 5 Agenten: antigravity, claude, codex, opencode, grok (Standard)
+  --agents <Liste>                Kommagetrennte Ziele: antigravity,claude,codex,opencode,grok,agents
+  --include-universal             Auch ~/.agents/skills/giterview einbeziehen
+  --link                          Symlink/Junction statt Kopie erstellen (Standard: Kopie)
+  --force                         Geänderte oder unbekannte Installationen überschreiben (unveränderte Kopien werden automatisch aktualisiert)
+  --uninstall                     giterview aus den gewählten Agenten entfernen
+  --dry-run                       Geplante Aktionen ohne Dateiänderungen anzeigen
+  --home <Pfad>                   Home-Verzeichnis überschreiben (für Tests)
+
+Beispiele im Agenten-Chat:
+  giterview                                (Interaktive Auswahl von Ziel, Modus & Anzahl)
+  Fasse dieses Repo mit giterview zusammen (Überblick- / Konzept-Modus)
+  Erkläre dieses Repo mit giterview        (Q&A-Erklärungsmodus)
+  Starte ein giterview Interview           (Interaktiver Interview-Modus)
+  giterview https://github.com/owner/repo  (Remote-Git-Repository analysieren)
+  giterview --refresh                      (Cache ohne map.md neu erstellen)
+
+CLI-Beispiele:
+  npx giterview
+  npx giterview install --agents claude,codex,opencode --force
+  npx giterview analyze . --ensure-exclude`,
+
+    fr: `giterview v${version} — Skill multi-agent de synthèse, Q&A et entretien d'architecture de dépôts
+
+Utilisation :
+  giterview [install] [options]   Installer (ou désinstaller) giterview dans les agents de code
+  giterview analyze [args...]     Exécuter l'analyseur en lecture seule (Python 3.9+ requis)
+  giterview --version | --help
+
+Options d'installation :
+  --all                           Les 5 agents : antigravity, claude, codex, opencode, grok (par défaut)
+  --agents <liste>                Cibles séparées par des virgules : antigravity,claude,codex,opencode,grok,agents
+  --include-universal             Inclure aussi ~/.agents/skills/giterview
+  --link                          Créer un lien symbolique/junction au lieu de copier (par défaut : copier)
+  --force                         Remplacer les installations modifiées ou inconnues (les copies intactes sont mises à jour automatiquement)
+  --uninstall                     Supprimer giterview des agents sélectionnés
+  --dry-run                       Afficher les actions prévues sans modifier les fichiers
+  --home <chemin>                 Remplacer le répertoire home (pour les tests)
+
+Exemples dans le chat de l'agent :
+  giterview                                (Sélecteur interactif de cible, mode et nombre)
+  Résume ce dépôt avec giterview           (Mode Vue d'ensemble / Synthèse)
+  Explique ce dépôt avec giterview         (Mode Q&A)
+  Lance un entretien avec giterview        (Mode Entretien interactif)
+  giterview https://github.com/owner/repo  (Analyser un dépôt Git distant)
+  giterview --refresh                      (Reconstruire le cache sans map.md)
+
+Exemples CLI :
   npx giterview
   npx giterview install --agents claude,codex,opencode --force
   npx giterview analyze . --ensure-exclude`,
@@ -419,7 +546,8 @@ Install Options:
   --home <path>                   Override home directory (for testing)
 
 Agent Chat Examples:
-  giterview                                (Interactive target & mode chooser)
+  giterview                                (Interactive target, mode & count chooser)
+  Summarize this repo with giterview       (Overview / Summary mode)
   Use giterview on this repository         (Q&A Explanation mode)
   Start a giterview interview              (Interactive Interview mode)
   giterview https://github.com/owner/repo  (Analyze remote Git repository)

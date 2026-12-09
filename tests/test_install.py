@@ -296,12 +296,16 @@ class TestInstallUpgrades(unittest.TestCase):
         self.assertIn("unrecognized arguments: -v", res.stderr)
 
     @unittest.skipIf(NODE is None, "node not installed")
-    def test_node_cli_help_localizes_for_ko_ja_zh_en(self) -> None:
+    def test_node_cli_help_localizes_for_eight_languages(self) -> None:
         assert NODE is not None
         expectations = {
             "ko": "사용법:",
             "ja": "使い方:",
             "zh": "用法:",
+            "es": "Uso:",
+            "pt": "Opções de instalação:",
+            "de": "Verwendung:",
+            "fr": "Utilisation :",
             "en": "Usage:",
         }
         for lang, marker in expectations.items():

@@ -442,6 +442,14 @@ def detect_preferred_language() -> str:
             return "ja"
         if code in ("zh", "chi", "zho", "chinese"):
             return "zh"
+        if code in ("es", "spa", "spanish"):
+            return "es"
+        if code in ("pt", "por", "portuguese"):
+            return "pt"
+        if code in ("de", "deu", "ger", "german"):
+            return "de"
+        if code in ("fr", "fra", "fre", "french"):
+            return "fr"
         if code in ("en", "eng", "english"):
             return "en"
         if re.fullmatch(r"[a-z]{2,3}", code):
