@@ -65,6 +65,9 @@ Help the user understand *how* a repository runs and *why* it is designed the wa
     - Run `python <skill_dir>/scripts/analyze_repo.py <target> --diff [RANGE]` (omit `RANGE` for uncommitted working-tree changes; pass e.g. `main..HEAD` or `HEAD~3..HEAD` for a branch/commit range).
     - Do **not** overwrite `.giterview/map.md` for a diff run. Follow the user's requested mode (Overview / Q&A / Interview) and Level 1–4, grounded strictly in the diff output and selective reads of the changed files (never Sensitive Files).
     - If `--diff` reports no uncommitted changes, tell the user the working tree is clean and offer `--diff HEAD~1..HEAD` or a branch range such as `--diff main..HEAD`.
+  - **Interactive HTML Tour Export (`--export-html`)** → when the user asks to export or open an interactive HTML tour/page/course (e.g., `"export HTML tour"`, `"HTML로 내보내줘"`, `"giterview --export-html"`):
+    - Ensure the map exists and passes `--verify-map`, then run `python <skill_dir>/scripts/analyze_repo.py <target> --export-html [--scope "<topic>"] [--output <path>]`.
+    - Do **not** hand-write HTML in chat or run unescaped repository text into HTML; the script deterministically escapes all repository content, embeds an offline SVG module diagram, and writes `.giterview/tour.html` (or `tour.<scope>.html`) with zero external assets.
   - **Refresh** → if the user asks to refresh/re-analyze (`--refresh`, `재분석`, `새로고침`, `再分析`, `リフレッシュ`, `重新分析`, `刷新`, `reanalizar`, `aktualisieren`, `réanalyser`), bypass the existing map and rebuild it.
 - **Difficulty Level** — how deep and technical the explanation is. All levels share the same map, so never rebuild a map just because the level changed.
 

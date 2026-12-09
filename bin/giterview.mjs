@@ -350,6 +350,7 @@ CLI 예시:
   npx giterview install --agents claude,codex,opencode --force
   npx giterview analyze . --ensure-exclude
   npx giterview analyze . --diff main..HEAD
+  npx giterview analyze . --export-html
   npx giterview analyze . --verify-map`,
 
     ja: `giterview v${version} — クロスエージェント対応リポジトリ設計 Q&A・面接コーチスキル
@@ -384,6 +385,7 @@ CLI 例:
   npx giterview install --agents claude,codex,opencode --force
   npx giterview analyze . --ensure-exclude
   npx giterview analyze . --diff main..HEAD
+  npx giterview analyze . --export-html
   npx giterview analyze . --verify-map`,
 
     zh: `giterview v${version} — 跨代理代码仓库架构 Q&A 与互动面试教练技能
@@ -418,6 +420,7 @@ CLI 示例:
   npx giterview install --agents claude,codex,opencode --force
   npx giterview analyze . --ensure-exclude
   npx giterview analyze . --diff main..HEAD
+  npx giterview analyze . --export-html
   npx giterview analyze . --verify-map`,
 
     es: `giterview v${version} — Skill multi-agente de resumen, Q&A y entrevistas de arquitectura de repositorios
@@ -452,6 +455,7 @@ Ejemplos de CLI:
   npx giterview install --agents claude,codex,opencode --force
   npx giterview analyze . --ensure-exclude
   npx giterview analyze . --diff main..HEAD
+  npx giterview analyze . --export-html
   npx giterview analyze . --verify-map`,
 
     pt: `giterview v${version} — Skill multi-agente de resumo, Q&A e entrevistas de arquitetura de repositórios
@@ -486,6 +490,7 @@ Exemplos de CLI:
   npx giterview install --agents claude,codex,opencode --force
   npx giterview analyze . --ensure-exclude
   npx giterview analyze . --diff main..HEAD
+  npx giterview analyze . --export-html
   npx giterview analyze . --verify-map`,
 
     de: `giterview v${version} — Agentenübergreifender Skill für Architektur-Überblick, Q&A und Interviews
@@ -520,6 +525,7 @@ CLI-Beispiele:
   npx giterview install --agents claude,codex,opencode --force
   npx giterview analyze . --ensure-exclude
   npx giterview analyze . --diff main..HEAD
+  npx giterview analyze . --export-html
   npx giterview analyze . --verify-map`,
 
     fr: `giterview v${version} — Skill multi-agent de synthèse, Q&A et entretien d'architecture de dépôts
@@ -554,6 +560,7 @@ Exemples CLI :
   npx giterview install --agents claude,codex,opencode --force
   npx giterview analyze . --ensure-exclude
   npx giterview analyze . --diff main..HEAD
+  npx giterview analyze . --export-html
   npx giterview analyze . --verify-map`,
 
     en: `giterview v${version} — Cross-agent repository architecture Q&A & interview skill
@@ -589,6 +596,7 @@ CLI Examples:
   npx giterview install --agents claude,codex,opencode --force
   npx giterview analyze . --ensure-exclude
   npx giterview analyze . --diff main..HEAD
+  npx giterview analyze . --export-html
   npx giterview analyze . --verify-map`,
   };
   console.log(helpByLang[lang] || helpByLang.en);
