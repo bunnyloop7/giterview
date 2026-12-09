@@ -2166,6 +2166,15 @@ def _parse_python_imports(
             return lookup[slash]
         if f"src/{slash}" in lookup:
             return lookup[f"src/{slash}"]
+        # Sub-project Python roots (e.g., backend/app/main.py importing `app.core.config`):
+        # skip interior package dirs that have __init__.py so sibling modules are not misread as roots.
+        for depth in range(len(pkg_parts), 0, -1):
+            prefix = "/".join(pkg_parts[:depth])
+            if f"{prefix}/__init__.py" in lookup:
+                continue
+            candidate = f"{prefix}/{slash}"
+            if candidate in lookup:
+                return lookup[candidate]
         return None
 
     statements = _python_import_statements(text, worker=ast_worker)
@@ -2796,8 +2805,13 @@ _JS_ROUTE_RE = re.compile(
 )
 _NEST_CONTROLLER_RE = re.compile(r"""@Controller\(\s*["'`]([^"'`\s]{0,200})["'`]""")
 _NEST_ROUTE_RE = re.compile(r"""@(Get|Post|Put|Patch|Delete|Options|Head|All)\(\s*(?:["'`]([^"'`\s]{0,200})["'`])?\s*\)""")
+_PY_ROUTER_PREFIX_RE = re.compile(
+    r"""^[ \t]*([A-Za-z_]\w*)\s*=\s*(?:[A-Za-z_][\w.]*\.)?(?:APIRouter|Blueprint)\s*"""
+    r"""\([^()]{0,300}\b(?:url_)?prefix\s*=\s*["'](/[^"'\s]{0,120})["']""",
+    re.MULTILINE,
+)
 _PY_ROUTE_RE = re.compile(
-    r"""^[ \t]*@[A-Za-z_][\w.]*\.(get|post|put|patch|delete|options|head|route|api_route|websocket)"""
+    r"""^[ \t]*@([A-Za-z_][\w.]*)\.(get|post|put|patch|delete|options|head|route|api_route|websocket)"""
     r"""\(\s*[rRuU]?["'](/[^"'\s]{0,200})["']""",
     re.MULTILINE,
 )
@@ -2882,9 +2896,15 @@ class SourceFacts:
                     self._add_route(m.group(1), _join_route(prefix, m.group(2) or ""), rel, index.line(m.start()))
         elif ext == ".py":
             if "@" in text:
+                prefixes: Dict[str, str] = {}
+                if "APIRouter" in text or "Blueprint" in text:
+                    for pm in _PY_ROUTER_PREFIX_RE.finditer(text):
+                        prefixes[pm.group(1)] = pm.group(2)
                 for m in _PY_ROUTE_RE.finditer(text):
-                    method = {"route": "ANY", "api_route": "ANY", "websocket": "WS"}.get(m.group(1), m.group(1))
-                    self._add_route(method, m.group(2), rel, index.line(m.start()))
+                    method = {"route": "ANY", "api_route": "ANY", "websocket": "WS"}.get(m.group(2), m.group(2))
+                    prefix = prefixes.get(m.group(1), "")
+                    route_path = _join_route(prefix, m.group(3)) if prefix else m.group(3)
+                    self._add_route(method, route_path, rel, index.line(m.start()))
             if name == "urls.py":
                 for m in _DJANGO_PATH_RE.finditer(text):
                     self._add_route("ANY", _join_route("", m.group(1).lstrip("^").rstrip("$")), rel, index.line(m.start()))
@@ -3266,6 +3286,12 @@ def _module_key(rel: str, depth: int) -> str:
     parts = [p for p in rel.split("/") if p]
     if len(parts) <= 1:
         return rel.rstrip("/") or "."
+    if depth >= 3:
+        if len(parts) >= 4 and parts[1].lower() in _CONTAINER_DIRS:
+            return f"{parts[0]}/{parts[1]}/{parts[2]}"
+        if len(parts) >= 3:
+            return f"{parts[0]}/{parts[1]}"
+        return parts[0]
     if depth >= 2 and len(parts) >= 3 and parts[0].lower() in _CONTAINER_DIRS:
         return f"{parts[0]}/{parts[1]}"
     return parts[0]
@@ -3278,8 +3304,10 @@ def build_module_graph(
 ) -> Dict[str, Any]:
     """Directory-level view of the import graph (``src/api -> src/core`` with import counts).
 
-    Files group by their top directory, or by the first two levels under containers such as
-    src/, packages/, or internal/ when that still fits ``max_nodes``. The result is deterministic.
+    Files group by their top directory, by the first two levels under containers such as
+    src/, packages/, or internal/ when that still fits ``max_nodes``, or one level deeper
+    (e.g., ``frontend/src/components``, ``backend/app/api``) when all imports stay inside
+    separate top-level subprojects. The result is deterministic.
     """
     weights: collections.Counter[Tuple[str, str]] = collections.Counter()
     level = 2
@@ -3291,6 +3319,15 @@ def build_module_graph(
                 weights[(ma, mb)] += 1
         if len({n for pair in weights for n in pair}) <= max_nodes:
             break
+    if not weights and edges:
+        w3: collections.Counter[Tuple[str, str]] = collections.Counter()
+        for a, b in edges:
+            ma, mb = _module_key(a, 3), _module_key(b, 3)
+            if ma != mb:
+                w3[(ma, mb)] += 1
+        if w3:
+            level = 3
+            weights = w3
     node_ids: Dict[str, str] = {}
     chosen: List[Tuple[str, str, int]] = []
     for (ma, mb), weight in sorted(weights.items(), key=lambda kv: (-kv[1], kv[0])):
@@ -3302,8 +3339,13 @@ def build_module_graph(
         chosen.append((ma, mb, weight))
         if len(chosen) >= max_edges:
             break
+    grouping = {
+        3: "submodule directory levels",
+        2: "top two directory levels",
+        1: "top-level directory",
+    }[level]
     graph: Dict[str, Any] = {
-        "grouping": "top two directory levels" if level == 2 else "top-level directory",
+        "grouping": grouping,
         "nodes": [{"id": node_id, "module": sanitize_path(name)} for name, node_id in node_ids.items()],
         "edges": [{"from": node_ids[a], "to": node_ids[b], "imports": w} for a, b, w in chosen],
         "total_module_edges": len(weights),

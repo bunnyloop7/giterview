@@ -104,6 +104,25 @@ Every mode adapts to the level you ask for (`level 1`–`level 4`, or words like
 
 Without a level, giterview matches the mode (Overview 2, Q&A 3, Interview 3) — or picks Level 1 when you say something like *"I made this with AI and don't get how it works."*
 
+### Example: Level 1 · Beginner Tour (`fastapi/full-stack-fastapi-template`)
+
+> *"giterview level 1 on https://github.com/fastapi/full-stack-fastapi-template"*
+
+```mermaid
+flowchart LR
+  m0["frontend/src/routes"] -->|35| m1["frontend/src/components"]
+  m1 -->|27| m2["frontend/src/lib"]
+  m1 -->|16| m3["frontend/src/hooks"]
+  m1 -->|13| m4["frontend/src/client"]
+  m5["backend/app/api"] -->|11| m6["backend/app"]
+  m5 -->|9| m8["backend/app/core"]
+```
+
+- **How it starts** *(copied from repo files — review before running)*: `bun run --filter frontend dev` (`package.json`), `fastapi run --workers 4` (`backend/Dockerfile`), plus `proxy`, `db` (`postgres:18`), `adminer`, and `backend` in `compose.yml`.
+- **One request end-to-end**: The browser configures the API base URL in `frontend/src/main.tsx:L17-L20` (`VITE_API_URL`) → requests `GET /items` → `backend/app/api/routes/items.py:L13-L45` (`read_items`) queries `Item` models from `backend/app/models.py` and returns `ItemsPublic`.
+- **Settings it needs** *(names only — `.env` and `frontend/.env` are flagged as Sensitive Files and never opened)*: `VITE_API_URL` (`frontend/src/main.tsx:L18`), `DATABASE_URL` / `SECRET_KEY` (`backend/app/core/config.py:L15-L32`).
+- **Level 1 Comprehension Check**: *"If you want to add a new `/items` endpoint, which file defines the `/items` router?"* → offers neutral **A / B / C** choices and explains the answer with `backend/app/api/routes/items.py:L10-L13`.
+
 ---
 
 ## Key Design Highlights
