@@ -109,6 +109,39 @@ class TestJsResolution(unittest.TestCase):
             self.assertIn("packages/cli/bin/run.js", [ep["path"] for ep in report["entrypoints"]])
 
 
+class TestCommandRedaction(unittest.TestCase):
+    def test_bare_and_prefixed_secret_names_are_masked(self) -> None:
+        cases = {
+            "TOKEN=abc123 node x.js": "TOKEN=*** node x.js",
+            "API_KEY=hunter2 node x.js": "API_KEY=*** node x.js",
+            "SECRET=s3cr3t ./run": "SECRET=*** ./run",
+            "PASSWORD='pa ss' npm start": "PASSWORD=*** npm start",
+            "export ACCESS_KEY=AKXX1234 && go run .": "export ACCESS_KEY=*** && go run .",
+            "DB_PASSWORD=hunter2 node x.js": "DB_PASSWORD=*** node x.js",
+            "CREDENTIALS=c1 ./x": "CREDENTIALS=*** ./x",
+            "node x.js --token abc --api-key=def": "node x.js --token *** --api-key=***",
+        }
+        for raw, expected in cases.items():
+            self.assertEqual(analyze_repo.redact_command(raw), expected)
+        for plain in ("NODE_ENV=production next build", "PORT=3000 node server.js", "tsc -p tsconfig.json"):
+            self.assertEqual(analyze_repo.redact_command(plain), plain)
+
+    def test_unterminated_quotes_and_cut_words_do_not_leak(self) -> None:
+        unterminated = analyze_repo.redact_command("PASSWORD='hunter two")
+        self.assertNotIn("hunter", unterminated)
+        self.assertNotIn("two", unterminated)
+        straddling = analyze_repo.redact_command("echo hi TOKEN=" + "s3cr3t" * 100)
+        self.assertNotIn("s3cr3t", straddling)
+        self.assertTrue(straddling.startswith("echo hi"))
+
+    def test_hostile_commands_stay_fast_and_bounded(self) -> None:
+        for crafted in ("-" * 100000, "a-" * 50000, "a." * 50000 + "token=x", "--token " * 20000):
+            t0 = time.perf_counter()
+            out = analyze_repo.redact_command(crafted)
+            self.assertLess(time.perf_counter() - t0, 1.0)
+            self.assertLessEqual(len(out), analyze_repo.COMMAND_SCAN_CHARS + 4)
+
+
 class TestHowItRuns(unittest.TestCase):
     def _project(self, root: pathlib.Path) -> None:
         _write(

@@ -237,6 +237,13 @@ class TestScopedCacheAndCli(unittest.TestCase):
         long_slug = analyze_repo.normalize_scope("x" * 200) or ""
         self.assertLessEqual(len(long_slug), 48)
         self.assertRegex(long_slug, r"^[a-z0-9][a-z0-9-]*$")
+        # Long topics sharing their first 48 characters must not share a cache file.
+        base = "authentication and authorization flow for the admin console part "
+        one, two = analyze_repo.normalize_scope(base + "one"), analyze_repo.normalize_scope(base + "two")
+        self.assertNotEqual(one, two)
+        for slug in (one, two):
+            self.assertLessEqual(len(slug or ""), 48)
+            self.assertRegex(analyze_repo.map_file_name(slug), analyze_repo.SCOPED_MAP_FILE_RE)
 
     def test_verified_scoped_map_is_reused_without_touching_the_full_map(self) -> None:
         good = _map(self.head, "- `src/engine.py:L4-L6` (`Engine`)")

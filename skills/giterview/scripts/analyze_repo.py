@@ -394,14 +394,21 @@ def redact_url(url: Optional[str]) -> Optional[str]:
     return urllib.parse.urlunsplit((parts.scheme, netloc, parts.path, query, parts.fragment))
 
 
+# A value: a quoted string (an unterminated quote runs to the end) or one shell word.
+_SECRET_VALUE = r"(\"[^\"]*(?:\"|$)|'[^']*(?:'|$)|[^\s;&|]+)"
 _SECRET_FLAG_RE = re.compile(
     r"(?i)(--?[\w-]*(?:token|secret|passw(?:or)?d|pwd|api[_-]?key|access[_-]?key|private[_-]?key)[\w-]*)"
-    r"(=|\s+)(\"[^\"]*\"|'[^']*'|[^\s;&|]+)"
+    r"(=|\s+)" + _SECRET_VALUE
 )
+# The name may be the bare keyword (TOKEN=, API_KEY=) or carry a prefix (DB_PASSWORD=).
 _SECRET_ASSIGN_RE = re.compile(
-    r"(?i)\b([A-Za-z_][\w.-]*(?:token|secret|passw(?:or)?d|pwd|api[_-]?key|access[_-]?key|private[_-]?key|credential)"
-    r"[\w.-]*)\s*([=:])\s*(\"[^\"]*\"|'[^']*'|[^\s;&|]+)"
+    r"(?i)\b((?:[A-Za-z_][\w.-]*)?"
+    r"(?:token|secret|passw(?:or)?d|pwd|api[_-]?key|access[_-]?key|private[_-]?key|credential)"
+    r"[\w.-]*)\s*([=:])\s*" + _SECRET_VALUE
 )
+# Commands are shown at most 200 characters long; scanning a bounded prefix also keeps the
+# backtracking patterns above fast on hostile input (their cost grows with the square of the length).
+COMMAND_SCAN_CHARS = 400
 _TOKEN_LIKE_RE = re.compile(
     r"\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{8,}|\bsk-[A-Za-z0-9_-]{16,}|\bgh[pousr]_[A-Za-z0-9]{20,}"
     r"|\bgithub_pat_[A-Za-z0-9_]{20,}|\bAKIA[0-9A-Z]{16}\b|\bxox[abprs]-[A-Za-z0-9-]{10,}|\bAIza[0-9A-Za-z_-]{30,}"
@@ -413,8 +420,14 @@ def redact_command(text: str) -> str:
     """Mask likely secrets in a command copied from the repository (scripts, recipes, CMD lines).
 
     Covers URL credentials and query strings, ``--token=...``/``--password x`` flags,
-    ``API_KEY=...``-style assignments, and well-known token formats.
+    ``API_KEY=...``-style assignments, and well-known token formats. Only the first
+    ``COMMAND_SCAN_CHARS`` characters are kept, minus the word cut at that limit, so a partial
+    secret never slips past the patterns.
     """
+    if len(text) > COMMAND_SCAN_CHARS:
+        head = text[:COMMAND_SCAN_CHARS]
+        cut = max(head.rfind(" "), head.rfind("\t"))
+        text = (head[:cut] if cut > 0 else "") + " ..."
     masked = redact_secrets(text)
     masked = _SECRET_FLAG_RE.sub(lambda m: f"{m.group(1)}{m.group(2)}***", masked)
     masked = _SECRET_ASSIGN_RE.sub(lambda m: f"{m.group(1)}{m.group(2)}***", masked)
@@ -941,8 +954,9 @@ def normalize_scope(raw: Optional[str]) -> Optional[str]:
     """Turn a focus topic into a cache slug: None (whole repository) or ``[a-z0-9-]`` up to 48 chars.
 
     Each scope gets its own map file, so a focused analysis never overwrites the whole-repository
-    map or gets reused for a whole-repository request. Topics with non-ASCII words get a short hash
-    suffix so different topics cannot collapse into the same slug.
+    map or gets reused for a whole-repository request. Topics with non-ASCII words, and topics too
+    long for 48 characters, get a short hash suffix so different topics cannot collapse into the
+    same slug.
     """
     if raw is None:
         return None
@@ -950,7 +964,7 @@ def normalize_scope(raw: Optional[str]) -> Optional[str]:
     if text in FULL_SCOPE_NAMES:
         return None
     slug = re.sub(r"[^a-z0-9]+", "-", text).strip("-")
-    if not slug or any(ord(ch) > 127 and ch.isalnum() for ch in text):
+    if not slug or len(slug) > 48 or any(ord(ch) > 127 and ch.isalnum() for ch in text):
         digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:8]
         slug = f"{slug[:39].strip('-')}-{digest}" if slug else f"topic-{digest}"
     return slug[:48].strip("-")
