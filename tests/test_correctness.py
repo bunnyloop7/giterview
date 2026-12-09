@@ -177,10 +177,10 @@ class TestParserRobustness(unittest.TestCase):
             _write(root, "web/b.js", "export const b = 1;\n")
             real_parse = analyze_repo._parse_jsts_imports
 
-            def explode_on_a(text: str, rel: str, lookup: Any) -> Any:
+            def explode_on_a(text: str, rel: str, lookup: Any, *rest: Any) -> Any:
                 if rel == "web/a.js":
                     raise RecursionError("simulated parser failure")
-                return real_parse(text, rel, lookup)
+                return real_parse(text, rel, lookup, *rest)
 
             with mock.patch.object(analyze_repo, "_parse_jsts_imports", side_effect=explode_on_a):
                 report = analyze_repo.analyze_repository(str(root))

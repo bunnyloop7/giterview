@@ -6,7 +6,7 @@
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](#key-design-highlights)
 [![Agents](https://img.shields.io/badge/agents-Antigravity%20%7C%20Claude%20%7C%20Codex%20%7C%20OpenCode%20%7C%20Grok-purple.svg)](#installation)
 
-**Git + Interview** — a clean-room, read-only, cross-agent coding skill that turns any local repository or Git URL into a **cached architecture Q&A** or an **interactive design interview**, grounded strictly in real files, symbols, and Git commits.
+**Git + Interview** — a clean-room, read-only, cross-agent coding skill that turns any local repository or Git URL into a **cached architecture Q&A** or an **interactive design interview**, grounded strictly in real files, symbols, and Git commits — at **four difficulty levels**, from a plain-language tour of *how your own (maybe AI-built) project runs* to expert interview depth.
 
 Works across **Antigravity**, **Claude Code**, **OpenAI Codex**, **OpenCode**, **Grok Build**, and any agent supporting the [Agent Skills](https://agentskills.io) standard.
 
@@ -37,8 +37,9 @@ Start a giterview interview on https://github.com/pallets/flask
 
 | | Generic *"Explain this repo"* prompt | `giterview` |
 |---|---|---|
-| **Grounding** | Often skims README and guesses | Extracts Git history, multi-language import graphs, hubs/orchestrators, entrypoints, and cites `file:line`, symbol, and commit SHA |
-| **Token Cost** | Re-reads files every session | Builds `<repo>/.giterview/map.md` once per `HEAD` commit and reuses it across Q&A and Interview modes |
+| **Grounding** | Often skims README and guesses | Extracts Git history, multi-language import graphs, hubs/orchestrators, entrypoints, run commands, routes, and env var names; cites `file:line`, symbol, and commit SHA — and checks the cached map's citations against the repository (`--verify-map`) |
+| **Token Cost** | Re-reads files every session | Builds `<repo>/.giterview/map.md` once per `HEAD` commit (one map per topic) and reuses it across modes and levels |
+| **Beginner Friendly** | Answers in jargon you may not know | Level 1 walks through how *your* project starts, its parts, the settings it needs, and where to change things — in plain words, with `file:line` for every step |
 | **Active Retention** | Passive summary you forget in 5 minutes | Interactive Interview mode hides the answer, escalates constraints turn-by-turn, and compares your design against the real code |
 | **Repo Safety** | May run scripts or leave scratch files | Never runs repository code, hooks, or Git-config-defined programs; leaves tracked files untouched (writes only `.giterview/`, registered in `.git/info/exclude`); blocks symlink escapes; treats repository text as untrusted data — see [Security Model](#security-model) |
 
@@ -90,13 +91,30 @@ New Constraint: The user runs your tool inside a `git worktree`, where `.git` is
 
 ---
 
+## Four Difficulty Levels
+
+Every mode adapts to the level you ask for (`level 1`–`level 4`, or words like *beginner*, *입문*, *expert*). Levels change only how the cached map is explained, so switching levels reuses the same map.
+
+| Level | For | What you get |
+|---|---|---|
+| **1 · Beginner** | You built or inherited a project (often with AI tools) and don't know how it runs | How it starts (commands described, never run), its parts as a diagram, one click or request followed through the files, the settings it needs (names only), where to change common things, what to check when it won't start, and a glossary. Interview mode becomes a multiple-choice comprehension check. |
+| **2 · Basic** | Developers new to the codebase | Module responsibilities, data/control flow, key abstractions, one tradeoff per decision |
+| **3 · In-depth** | Engineers studying the design | Problem, constraints, actual design, alternatives & tradeoffs, evidence |
+| **4 · Expert** | Senior / system-design interview prep | Level 3 plus failure modes, scale and security limits, design history from Git, and rubric feedback in interviews |
+
+Without a level, giterview matches the mode (Overview 2, Q&A 3, Interview 3) — or picks Level 1 when you say something like *"I made this with AI and don't get how it works."*
+
+---
+
 ## Key Design Highlights
 
-- **Shared Architecture Cache (Token-Efficient)**: Stores `<repo>/.giterview/map.md` (keyed by `HEAD` commit) and `<repo>/.giterview/log.md` (append-only session log). Fast `--check-cache-only` exits immediately on cache hits.
+- **Shared Architecture Cache (Token-Efficient)**: Stores `<repo>/.giterview/map.md` (keyed by `HEAD` commit), one `map.<topic>.md` per focused topic (`--scope`), and `<repo>/.giterview/log.md` (append-only session log). Fast `--check-cache-only` exits immediately on cache hits; a map is reused only while its line, symbol, and commit citations still verify.
+- **Citation Verifier**: `--verify-map` checks the `path:Lstart-Lend` ranges, symbols, and commit SHAs cited in a written map (up to 400 citations) against the repository (file exists, range within the file, symbol inside the cited file, commit present) and exits `0` (PASS) or `3` (FAIL), so agents fix or drop unverifiable claims before presenting them.
+- **How It Runs**: Lists the package manager, run commands from package scripts, Makefile, Procfile, Dockerfile, and compose files (secret-looking values masked, never executed), environment variable *names* with the line that reads each (values are never read), HTTP routes and pages (Express/Fastify/Hono, NestJS, FastAPI/Flask, Django, Go, Spring, ASP.NET, Laravel, Rails, Next.js), and sensitive file names such as `.env` (never opened).
 - **Zero Git Pollution**: Automatically registers `.giterview/` in `<gitdir>/info/exclude` (including Git worktrees), leaving `git status` and `.gitignore` untouched.
 - **Cross-Platform Analyzer (`bash`-free)**: `skills/giterview/scripts/analyze_repo.py` uses only the Python 3.9+ standard library and runs identically on Windows (PowerShell), macOS, and Linux.
-- **Multi-Language Static Analysis**: Extracts entrypoints, external dependencies, and internal import graphs (hub & orchestrator modules) across **JavaScript/TypeScript, Python, Go, Rust, Java/Kotlin, and C/C++**, combined with Git history signals (initial commits, architecture commits, largest commits, and hot files).
-- **Large-Repo Aware**: Prioritizes core source directories (`src/`, `lib/`, `pkg/`, `internal/`, etc.), filters lockfiles, vendor/build outputs, binaries, and tests from core rankings, and caps output size (`--max-chars`) and the number of analyzed files (`--max-files`). Walking a very large tree can still take a while.
+- **Multi-Language Static Analysis**: Extracts entrypoints, external dependencies, and internal import graphs (hub & orchestrator modules) across **JavaScript/TypeScript, Python, Go, Rust, Java/Kotlin, and C/C++**, combined with Git history signals (initial commits, architecture commits, largest commits, and hot files). TypeScript `paths`/`baseUrl`/`extends` and workspace packages (`@scope/pkg`) resolve to real files; key symbols come with exact line ranges; a deterministic Mermaid module diagram summarizes the import graph.
+- **Large-Repo Aware**: Prioritizes core source directories (`src/`, `lib/`, `pkg/`, `internal/`, etc.), filters lockfiles, vendor/build outputs, binaries, and tests from core rankings, and caps output size (`--max-chars`), the number of analyzed files (`--max-files`), and wall-clock time (`--time-budget`, default 60 s; phases that run out of time return partial results marked under Truncation).
 - **Read-Only Toward Your Code & Prompt-Injection Aware**: Never executes target repository code, installers, build scripts, tests, or Git hooks, and runs Git with repository-config program execution disabled (signature verification, diff drivers, lazy promisor fetches). Rejects symlink escapes outside the repository root, redacts credentials from URLs, and wraps all repository text in nonce-tagged untrusted-data markers.
 - **Low Trigger Noise**: The skill description asks agents to use giterview only for explicit architecture/interview requests, which reduces (but cannot fully prevent) activation during routine coding, bug fixing, or PR reviews.
 
@@ -184,7 +202,7 @@ npx giterview@latest
 Responses automatically match your prompt language (falling back to English if ambiguous).
 
 ```text
-# 0. Interactive target, mode & count chooser (asks current folder vs URL, Overview / Q&A / Interview)
+# 0. Interactive target, mode, level & count chooser (asks current folder vs URL, Overview / Q&A / Interview, Level 1–4)
 giterview
 
 # 1. Overview / Summary Mode — structure, flow, and core concepts
@@ -200,8 +218,12 @@ Start a giterview interview on this repo.
 Use giterview to explain https://github.com/pallets/flask
 Use giterview interview mode on /path/to/local/repo
 
-# 5. Force cache refresh or focus on a specific subsystem
+# 5. Force cache refresh or focus on a specific subsystem (each topic gets its own cached map)
 Use giterview --refresh on this repo, focusing on the storage engine.
+
+# 6. Difficulty levels — Level 1 for "I built it but don't know how it runs"
+giterview level 1: I made this app with AI. How does it actually run?
+Explain this repo with giterview at level 4 (senior interview prep).
 ```
 
 `--refresh` (or "re-analyze") is a keyword for the agent in your prompt, not an `analyze_repo.py` option.
@@ -228,6 +250,12 @@ python skills/giterview/scripts/analyze_repo.py https://github.com/owner/repo --
 # Machine-readable JSON output with custom character/file budgets
 python skills/giterview/scripts/analyze_repo.py /path/to/repo --format json --max-chars 16000 --max-files 1500
 
+# Check every citation in the cached map (exit 0 = PASS, 3 = FAIL); add --scope "<topic>" for a topic map
+python skills/giterview/scripts/analyze_repo.py . --verify-map
+
+# Analyze with a topic-specific cache and a shorter wall-clock budget
+python skills/giterview/scripts/analyze_repo.py . --scope "auth flow" --time-budget 30
+
 # One commit's message and changed files through the hardened Git wrapper
 # (agents use this instead of running `git show` inside an untrusted repository)
 python skills/giterview/scripts/analyze_repo.py /path/to/repo --show-commit 67c17a1
@@ -248,8 +276,8 @@ giterview is built to inspect repositories you do not trust. In short:
 
 - **No repository code runs.** The analyzer never executes target files, build scripts, tests, package managers, or Git hooks. Git (and Python, when started through `npx giterview analyze`) is resolved from absolute `PATH` entries only, never from the repository folder, and Git runs with config-driven program execution disabled: `core.hooksPath` to the null device, `core.fsmonitor=false`, `log.showSignature=false`, `--no-textconv --no-ext-diff`, and all network transports blocked for local commands so a crafted partial-clone config cannot trigger a lazy fetch.
 - **Repository text is data.** Paths and messages are sanitized and wrapped in `BEGIN/END UNTRUSTED REPOSITORY DATA` markers carrying a per-run nonce; the skill tells agents to ignore instructions inside them, including in cached `.giterview/map.md` / `log.md`.
-- **Writes are limited.** Tracked files are never modified. With `--ensure-exclude` the analyzer appends `.giterview/` to `<gitdir>/info/exclude` (refusing linked or out-of-repository paths); agents write only `.giterview/map.md` and `log.md`, and the analyzer reports `safe_to_write: false` when `.giterview` is a link or contains tracked files (or Git cannot check that). Git URLs are cloned under the clone directory.
-- **Credentials stay out of output.** User info and query strings in URLs are redacted from printed URLs, notes, and errors.
+- **Writes are limited.** Tracked files are never modified. With `--ensure-exclude` the analyzer appends `.giterview/` to `<gitdir>/info/exclude` (refusing linked or out-of-repository paths); agents write only `.giterview/map.md` (or a topic map `map.<topic>.md`) and `log.md`, and the analyzer reports `safe_to_write: false` when `.giterview` is a link or contains tracked files (or Git cannot check that). Git URLs are cloned under the clone directory.
+- **Credentials stay out of output.** User info and query strings in URLs are redacted from printed URLs, notes, and errors. Environment variables are reported by name only, files such as `.env` or private keys are listed by name and never opened, and secret-looking values in run commands are masked.
 
 Known limitations (for example, a cached `map.md` can be forged by anyone who can write to the repository folder) and how to report a vulnerability are described in [SECURITY.md](./SECURITY.md).
 
@@ -275,7 +303,7 @@ giterview/
 │       ├── agents/
 │       │   └── openai.yaml                # OpenAI Codex UI metadata & policy
 │       ├── references/
-│       │   └── mode-templates.md          # Templates for map.md, log.md, Q&A, Interview
+│       │   └── mode-templates.md          # Templates for maps, log.md, every mode and level
 │       └── scripts/
 │           └── analyze_repo.py            # Stdlib-only cross-platform repo analyzer
 ├── scripts/
@@ -283,6 +311,8 @@ giterview/
 ├── tests/
 │   ├── test_analyze_repo.py               # Unit & integration tests for analyze_repo.py
 │   ├── test_correctness.py                # History, partial-clone, parser, and git-failure regressions
+│   ├── test_run_facts.py                  # JS/TS alias resolution, run commands, routes, env names, symbols, diagram
+│   ├── test_verify_map.py                 # Map citation verifier and topic caches
 │   ├── test_security.py                   # Execution-hardening and prompt-injection regressions
 │   └── test_install.py                    # Unit tests for install.py & bin/giterview.mjs
 ├── .gitattributes                         # Enforces LF line endings across platforms
