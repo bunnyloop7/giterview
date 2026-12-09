@@ -342,12 +342,14 @@ function printHelp() {
   giterview 면접 모드 시작해줘             (인터랙티브 면접 모드)
   giterview 입문 레벨로 내 프로젝트 설명해줘 (난이도 1 입문 · 2 기본 · 3 심화 · 4 전문가)
   giterview https://github.com/owner/repo  (원격 Git 저장소 분석)
+  giterview --diff [main..HEAD]            (미커밋 변경분·브랜치/PR diff 설명·면접)
   giterview --refresh                      (캐시 무시 재분석)
 
 CLI 예시:
   npx giterview
   npx giterview install --agents claude,codex,opencode --force
   npx giterview analyze . --ensure-exclude
+  npx giterview analyze . --diff main..HEAD
   npx giterview analyze . --verify-map`,
 
     ja: `giterview v${version} — クロスエージェント対応リポジトリ設計 Q&A・面接コーチスキル
@@ -374,12 +376,14 @@ CLI 예시:
   giterview 面接モードを始めて             (対話型面接モード)
   giterview 入門レベルで私のプロジェクトを説明して (難易度 1 入門・2 基本・3 応用・4 専門家)
   giterview https://github.com/owner/repo  (リモート Git リポジトリ解析)
+  giterview --diff [main..HEAD]            (未コミット変更・ブランチ/PR 差分の解説・面接)
   giterview --refresh                      (キャッシュを無視して再分析)
 
 CLI 例:
   npx giterview
   npx giterview install --agents claude,codex,opencode --force
   npx giterview analyze . --ensure-exclude
+  npx giterview analyze . --diff main..HEAD
   npx giterview analyze . --verify-map`,
 
     zh: `giterview v${version} — 跨代理代码仓库架构 Q&A 与互动面试教练技能
@@ -406,12 +410,14 @@ CLI 例:
   用 giterview 开始面试模式                （互动面试模式）
   用 giterview 入门级讲解我的项目怎么运行  （难度 1 入门 · 2 基础 · 3 深入 · 4 专家）
   giterview https://github.com/owner/repo  （分析远程 Git 仓库）
+  giterview --diff [main..HEAD]            （未提交改动或分支/PR 差异讲解与面试）
   giterview --refresh                      （忽略缓存重新分析）
 
 CLI 示例:
   npx giterview
   npx giterview install --agents claude,codex,opencode --force
   npx giterview analyze . --ensure-exclude
+  npx giterview analyze . --diff main..HEAD
   npx giterview analyze . --verify-map`,
 
     es: `giterview v${version} — Skill multi-agente de resumen, Q&A y entrevistas de arquitectura de repositorios
@@ -438,12 +444,14 @@ Ejemplos en el chat del agente:
   Inicia una entrevista con giterview      (Modo Entrevista interactiva)
   Explica cómo funciona mi proyecto con giterview nivel 1 (Niveles: 1 principiante · 2 básico · 3 avanzado · 4 experto)
   giterview https://github.com/owner/repo  (Analizar repositorio Git remoto)
+  giterview --diff [main..HEAD]            (Explicar o practicar sobre cambios sin commit / diff de rama)
   giterview --refresh                      (Reconstruir caché ignorando map.md)
 
 Ejemplos de CLI:
   npx giterview
   npx giterview install --agents claude,codex,opencode --force
   npx giterview analyze . --ensure-exclude
+  npx giterview analyze . --diff main..HEAD
   npx giterview analyze . --verify-map`,
 
     pt: `giterview v${version} — Skill multi-agente de resumo, Q&A e entrevistas de arquitetura de repositórios
@@ -470,12 +478,14 @@ Exemplos no chat do agente:
   Inicie uma entrevista com giterview      (Modo Entrevista interativa)
   Explique como meu projeto funciona com giterview nível 1 (Níveis: 1 iniciante · 2 básico · 3 avançado · 4 especialista)
   giterview https://github.com/owner/repo  (Analisar repositório Git remoto)
+  giterview --diff [main..HEAD]            (Explicar ou praticar sobre alterações locais / diff de branch)
   giterview --refresh                      (Recriar cache ignorando map.md)
 
 Exemplos de CLI:
   npx giterview
   npx giterview install --agents claude,codex,opencode --force
   npx giterview analyze . --ensure-exclude
+  npx giterview analyze . --diff main..HEAD
   npx giterview analyze . --verify-map`,
 
     de: `giterview v${version} — Agentenübergreifender Skill für Architektur-Überblick, Q&A und Interviews
@@ -502,12 +512,14 @@ Beispiele im Agenten-Chat:
   Starte ein giterview Interview           (Interaktiver Interview-Modus)
   Erkläre mit giterview Stufe 1, wie mein Projekt läuft (Stufen: 1 Einsteiger · 2 Grundlagen · 3 Vertiefung · 4 Experte)
   giterview https://github.com/owner/repo  (Remote-Git-Repository analysieren)
+  giterview --diff [main..HEAD]            (Lokale Änderungen oder Branch-/PR-Diff erklären & abfragen)
   giterview --refresh                      (Cache ohne map.md neu erstellen)
 
 CLI-Beispiele:
   npx giterview
   npx giterview install --agents claude,codex,opencode --force
   npx giterview analyze . --ensure-exclude
+  npx giterview analyze . --diff main..HEAD
   npx giterview analyze . --verify-map`,
 
     fr: `giterview v${version} — Skill multi-agent de synthèse, Q&A et entretien d'architecture de dépôts
@@ -534,12 +546,14 @@ Exemples dans le chat de l'agent :
   Lance un entretien avec giterview        (Mode Entretien interactif)
   Explique comment mon projet fonctionne avec giterview niveau 1 (Niveaux : 1 débutant · 2 base · 3 avancé · 4 expert)
   giterview https://github.com/owner/repo  (Analyser un dépôt Git distant)
+  giterview --diff [main..HEAD]            (Expliquer ou réviser les modifications locales / diff de branche)
   giterview --refresh                      (Reconstruire le cache sans map.md)
 
 Exemples CLI :
   npx giterview
   npx giterview install --agents claude,codex,opencode --force
   npx giterview analyze . --ensure-exclude
+  npx giterview analyze . --diff main..HEAD
   npx giterview analyze . --verify-map`,
 
     en: `giterview v${version} — Cross-agent repository architecture Q&A & interview skill
@@ -567,12 +581,14 @@ Agent Chat Examples:
   Start a giterview interview              (Interactive Interview mode)
   Explain how my project runs with giterview level 1 (Levels: 1 beginner · 2 basic · 3 in-depth · 4 expert)
   giterview https://github.com/owner/repo  (Analyze remote Git repository)
+  giterview --diff [main..HEAD]            (Explain or quiz uncommitted edits / branch diff)
   giterview --refresh                      (Rebuild cache ignoring map.md)
 
 CLI Examples:
   npx giterview
   npx giterview install --agents claude,codex,opencode --force
   npx giterview analyze . --ensure-exclude
+  npx giterview analyze . --diff main..HEAD
   npx giterview analyze . --verify-map`,
   };
   console.log(helpByLang[lang] || helpByLang.en);

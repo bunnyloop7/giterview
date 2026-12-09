@@ -127,7 +127,8 @@ flowchart LR
 
 ## Key Design Highlights
 
-- **Shared Architecture Cache (Token-Efficient)**: Stores `<repo>/.giterview/map.md` (keyed by `HEAD` commit), one `map.<topic>.md` per focused topic (`--scope`), and `<repo>/.giterview/log.md` (append-only session log). Fast `--check-cache-only` exits immediately on cache hits; a map is reused only while its line, symbol, and commit citations still verify.
+- **Shared Architecture Cache & Session Continuity**: Stores `<repo>/.giterview/map.md` (keyed by `HEAD` commit), one `map.<topic>.md` per focused topic (`--scope`), and `<repo>/.giterview/log.md` (append-only session log). Fast `--check-cache-only` exits immediately on cache hits (reused only while citations still verify); when `log.md` exists, subsequent interviews resume uncovered decisions or re-drill previously missed constraints, with optional **Project Defense** and **Security & Operations** lenses.
+- **Diff & PR Mode (`--diff`)**: Explains or quizzes you specifically on uncommitted working-tree edits (`--diff`) or any branch/PR commit range (`--diff main..HEAD`, `--diff HEAD~3..HEAD`) — extracting changed files, commits, impacted symbols, touched routes/env vars, and sanitized diff excerpts without overwriting `.giterview/map.md` or opening sensitive files.
 - **Citation Verifier**: `--verify-map` checks the `path:Lstart-Lend` ranges, symbols, and commit SHAs cited in a written map (up to 400 citations) against the repository (file exists, range within the file, symbol inside the cited file, commit present) and exits `0` (PASS) or `3` (FAIL), so agents fix or drop unverifiable claims before presenting them.
 - **How It Runs**: Lists the package manager, run commands from package scripts, Makefile, Procfile, Dockerfile, and compose files (secret-looking values masked, never executed), environment variable *names* with the line that reads each (values are never read), HTTP routes and pages (Express/Fastify/Hono, NestJS, FastAPI/Flask, Django, Go, Spring, ASP.NET, Laravel, Rails, Next.js), and sensitive file names such as `.env` (never opened).
 - **Zero Git Pollution**: Automatically registers `.giterview/` in `<gitdir>/info/exclude` (including Git worktrees), leaving `git status` and `.gitignore` untouched.
@@ -243,6 +244,10 @@ Use giterview --refresh on this repo, focusing on the storage engine.
 # 6. Difficulty levels — Level 1 for "I built it but don't know how it runs"
 giterview level 1: I made this app with AI. How does it actually run?
 Explain this repo with giterview at level 4 (senior interview prep).
+
+# 7. Recent changes / PR / uncommitted diff — explain or grill me on what just changed
+giterview --diff
+giterview interview --diff main..HEAD (project defense lens)
 ```
 
 `--refresh` (or "re-analyze") is a keyword for the agent in your prompt, not an `analyze_repo.py` option.
@@ -274,6 +279,10 @@ python skills/giterview/scripts/analyze_repo.py . --verify-map
 
 # Analyze with a topic-specific cache and a shorter wall-clock budget
 python skills/giterview/scripts/analyze_repo.py . --scope "auth flow" --time-budget 30
+
+# Analyze uncommitted working-tree changes or a branch/PR commit range (read-only, skips map.md)
+python skills/giterview/scripts/analyze_repo.py . --diff
+python skills/giterview/scripts/analyze_repo.py . --diff main..HEAD
 
 # One commit's message and changed files through the hardened Git wrapper
 # (agents use this instead of running `git show` inside an untrusted repository)
