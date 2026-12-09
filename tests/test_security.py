@@ -440,6 +440,53 @@ class TestOutputAndWriteSafety(unittest.TestCase):
         for control in (rlo, lri, csi):
             self.assertNotIn(control, report)
 
+    def test_directory_link_does_not_leak_outside_directory_names(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = pathlib.Path(tmp)
+            outside = base / "outside_secret"
+            (outside / "private_subdir").mkdir(parents=True)
+            (outside / "private_subdir" / "secret.txt").write_text("TOP_SECRET\n", encoding="utf-8")
+
+            repo = base / "repo"
+            (repo / "src").mkdir(parents=True)
+            (repo / "src" / "app.py").write_text("OK = True\n", encoding="utf-8")
+            link = repo / "linked_out"
+            try:
+                make_dir_link(outside, link)
+            except OSError as exc:
+                self.skipTest(f"cannot create directory link: {exc}")
+            try:
+                self.assertFalse(analyze_repo.is_safe_repo_file(link, repo))
+                report = analyze_repo.analyze_repository(str(repo))
+                tree_blob = "\n".join(report["directory_tree"])
+                self.assertNotIn("linked_out", tree_blob)
+                self.assertNotIn("private_subdir", tree_blob)
+            finally:
+                remove_dir_link(link)
+
+    def test_ensure_exclude_refuses_linked_git_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fx = GitFixture(pathlib.Path(tmp))
+            real_repo = fx.make_repo("real_git", commits=1)
+            victim = real_repo / ".git" / "info" / "exclude"
+            before = victim.read_text(encoding="utf-8") if victim.exists() else ""
+
+            linked_repo = fx.base / "linked_git_repo"
+            linked_repo.mkdir()
+            (linked_repo / "app.py").write_text("x = 1\n", encoding="utf-8")
+            try:
+                make_dir_link(real_repo / ".git", linked_repo / ".git")
+            except OSError as exc:
+                self.skipTest(f"cannot create directory link: {exc}")
+            try:
+                notes: List[str] = []
+                self.assertFalse(analyze_repo.ensure_git_exclude(linked_repo, ".giterview/", notes=notes))
+                after = victim.read_text(encoding="utf-8") if victim.exists() else ""
+                self.assertEqual(after, before)
+                self.assertTrue(any("info/exclude" in n for n in notes))
+            finally:
+                remove_dir_link(linked_repo / ".git")
+
     def test_cache_is_unsafe_when_git_cannot_check_tracked_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             fx = GitFixture(pathlib.Path(tmp))

@@ -68,6 +68,14 @@ function lstatSafe(p) {
   }
 }
 
+function statSafe(p) {
+  try {
+    return fs.statSync(p);
+  } catch {
+    return null;
+  }
+}
+
 function isAbsolutePathEntry(entry) {
   if (process.platform === "win32") {
     return /^[A-Za-z]:[\\/]/.test(entry) || /^[\\/]{2}[^\\/]/.test(entry);
@@ -85,8 +93,8 @@ function findExecutable(name) {
     const entry = raw.trim().replace(/^"(.*)"$/, "$1");
     if (!entry || !isAbsolutePathEntry(entry)) continue;
     const candidate = path.join(entry, fileName);
-    const st = lstatSafe(candidate);
-    if (!st || st.isDirectory()) continue;
+    const st = statSafe(candidate);
+    if (!st || !st.isFile()) continue;
     if (process.platform !== "win32") {
       try {
         fs.accessSync(candidate, fs.constants.X_OK);
@@ -207,6 +215,15 @@ function installToTarget(dest, { linkMode, force, dryRun }) {
 
   const existing = lstatSafe(dest);
   if (existing) {
+    if (existing.isSymbolicLink() && linkMode) {
+      try {
+        if (fs.realpathSync(dest) === fs.realpathSync(SKILL_SOURCE)) {
+          return `unchanged (already linked): ${dest}`;
+        }
+      } catch {
+        // Broken link; fall through to force/skip handling.
+      }
+    }
     if (!force) {
       if (existing.isSymbolicLink() || !existing.isDirectory()) {
         return `skipped (exists; pass --force to replace): ${dest}`;
@@ -352,23 +369,25 @@ function runInstall(args) {
 
 function runAnalyze(args) {
   const candidates = process.platform === "win32" ? ["python", "python3", "py"] : ["python3", "python"];
+  const versionCheck = "import sys; raise SystemExit(0 if sys.version_info >= (3, 9) else 1)";
   for (const name of candidates) {
     const exe = findExecutable(name);
     if (!exe) continue;
-    const probe = spawnSync(exe, ["--version"], { stdio: "ignore" });
+    const probeArgs = name === "py" ? ["-3", "-c", versionCheck] : ["-c", versionCheck];
+    const probe = spawnSync(exe, probeArgs, { stdio: "ignore" });
     if (probe.status === 0) {
       const pyArgs = name === "py" ? ["-3", ANALYZER_PATH, ...args] : [ANALYZER_PATH, ...args];
       const res = spawnSync(exe, pyArgs, { stdio: "inherit" });
       return res.status ?? 1;
     }
   }
-  console.error("Python 3.9+ is required to run `giterview analyze`, but no python executable was found in PATH.");
+  console.error("Python 3.9+ is required to run `giterview analyze`, but no compatible python executable was found in PATH.");
   return 1;
 }
 
 function main() {
   const argv = process.argv.slice(2);
-  if (argv.includes("--version") || argv.includes("-v")) {
+  if (argv[0] === "--version" || argv[0] === "-v") {
     console.log(readVersion());
     return 0;
   }

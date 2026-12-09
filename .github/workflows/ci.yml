@@ -43,9 +43,9 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Validate JSON manifests
+      - name: Validate JSON manifests and version sync
         run: |
-          python -c "import json, pathlib; [json.loads(pathlib.Path(p).read_text(encoding='utf-8')) for p in ('package.json', 'plugin.json', '.claude-plugin/plugin.json', '.claude-plugin/marketplace.json')]; print('Manifests valid')"
+          python -c "import json, pathlib; paths = ('package.json', 'plugin.json', '.claude-plugin/plugin.json', '.claude-plugin/marketplace.json'); docs = {p: json.loads(pathlib.Path(p).read_text(encoding='utf-8')) for p in paths}; versions = {p: (d['plugins'][0]['version'] if p.endswith('marketplace.json') else d['version']) for p, d in docs.items()}; assert len(set(versions.values())) == 1, f'Version mismatch: {versions}'; print('Manifests valid, version:', next(iter(versions.values())))"
 
       - name: Run Python unit & integration tests
         run: python -m unittest discover -s tests -v

@@ -19,6 +19,7 @@ import json
 import os
 import pathlib
 import posixpath
+import queue
 import re
 import secrets
 import shutil
@@ -84,7 +85,6 @@ IGNORED_DIRS: Set[str] = {
     "build",
     "out",
     "target",
-    "bin",
     "obj",
     ".next",
     ".nuxt",
@@ -202,7 +202,7 @@ BINARY_EXTENSIONS: Set[str] = {
     ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".bmp", ".svgz", ".tif", ".tiff",
     ".pdf", ".zip", ".tar", ".gz", ".bz2", ".xz", ".7z", ".rar", ".jar", ".war", ".ear",
     ".whl", ".egg", ".pyc", ".pyo", ".pyd", ".so", ".dll", ".dylib", ".exe", ".bin",
-    ".o", ".a", ".lib", ".obj", ".class", ".wasm", ".ttf", ".otf", ".woff", ".woff2",
+    ".o", ".a", ".lib", ".obj", ".pdb", ".class", ".wasm", ".ttf", ".otf", ".woff", ".woff2",
     ".eot", ".mp3", ".mp4", ".wav", ".ogg", ".webm", ".avi", ".mov", ".mkv", ".sqlite",
     ".db", ".parquet", ".arrow", ".pt", ".pth", ".onnx", ".safetensors",
 }
@@ -506,6 +506,12 @@ def run_git(
     cmd.extend(args)
     env = os.environ.copy()
     env.setdefault("GIT_TERMINAL_PROMPT", "0")
+    # Force English Git messages (e.g. --shortstat) while preserving UTF-8 character handling.
+    if "LC_ALL" in env:
+        env.setdefault("LC_CTYPE", env["LC_ALL"])
+        env.pop("LC_ALL", None)
+    env["LC_MESSAGES"] = "C"
+    env["LANGUAGE"] = "C"
     if not network:
         env["GIT_ALLOW_PROTOCOL"] = GIT_NO_NETWORK_PROTOCOLS
         env["GIT_NO_LAZY_FETCH"] = "1"
@@ -674,8 +680,13 @@ def ensure_git_exclude(
             notes.append(f"did not update info/exclude: {reason}")
         return False
 
-    if _is_link(exclude_path.parent) or _is_link(exclude_path):
-        return refuse("info/ or info/exclude is a symlink or junction")
+    if (
+        _is_link(repo_root / ".git")
+        or _is_link(common_dir)
+        or _is_link(exclude_path.parent)
+        or _is_link(exclude_path)
+    ):
+        return refuse(".git, info/, or info/exclude is a symlink or junction")
     try:
         exclude_path.resolve().relative_to(common_dir.resolve())
     except (OSError, ValueError):
@@ -703,9 +714,9 @@ def ensure_git_exclude(
 
 
 def is_safe_repo_file(path: pathlib.Path, repo_root: pathlib.Path) -> bool:
-    """Reject symlinks and any path resolving outside repo_root."""
+    """Reject symlinks/junctions and any path resolving outside repo_root."""
     try:
-        if path.is_symlink():
+        if _is_link(path):
             return False
         resolved = path.resolve()
         root_resolved = repo_root.resolve()
@@ -756,7 +767,7 @@ def read_text_safely(
 ) -> Optional[str]:
     """Read UTF-8 text if file is safe (non-symlink, inside repo), non-binary, and within cap."""
     try:
-        if path.is_symlink():
+        if _is_link(path):
             return None
         if repo_root is not None and not is_safe_repo_file(path, repo_root):
             return None
@@ -847,6 +858,20 @@ def _dir_sort_key(dirname: str) -> Tuple[int, str]:
     return (1, lower)
 
 
+def _is_build_bin_dir(dirpath: pathlib.Path, sibling_dirs: Sequence[str]) -> bool:
+    """Skip .NET/C++ build-output bin/ folders (paired with obj/) while keeping CLI bin/ sources."""
+    if not any(s.lower() == "obj" for s in sibling_dirs):
+        return False
+    bin_path = dirpath / "bin"
+    try:
+        for entry in bin_path.iterdir():
+            if entry.is_file() and entry.suffix.lower() in SOURCE_EXTENSIONS:
+                return False
+    except OSError:
+        return False
+    return True
+
+
 def scan_repository(
     repo_root: pathlib.Path,
     max_files: int = DEFAULT_MAX_FILES,
@@ -877,12 +902,14 @@ def scan_repository(
     core_kept = 0
     max_test_files = max_files
     for dirpath, dirnames, filenames in os.walk(repo_root, topdown=True, followlinks=False):
+        cur_dir = pathlib.Path(dirpath)
         filtered_dirs = [
             d
             for d in dirnames
             if d not in IGNORED_DIRS
+            and not (d.lower() == "bin" and _is_build_bin_dir(cur_dir, dirnames))
             and not (d.startswith(".") and d not in {".github", ".claude-plugin"})
-            and not (pathlib.Path(dirpath) / d).is_symlink()
+            and not _is_link(cur_dir / d)
         ]
         dirnames[:] = sorted(filtered_dirs, key=_dir_sort_key)
 
@@ -1137,21 +1164,21 @@ def extract_git_history(
                 "--no-ext-diff",
                 "--no-renames",
                 "--name-only",
-                "--format=@@@%h%x1f%cs%x1f%s",
+                "--format=%x02%h%x1f%cs%x1f%s",
             ],
             cwd=repo_root,
         )
         if log_res.returncode == 0:
             current: Optional[Dict[str, Any]] = None
             for line in log_res.stdout.splitlines():
-                if line.startswith("@@@"):
+                if line.startswith("\x02"):
                     if current is not None:
                         total_sampled += 1
                         if ARCH_COMMIT_RE.search(current["subject"]):
                             architecture_commits.append(current)
                         if current["files_changed"] > 0:
                             large_candidates.append(current)
-                    parts = line[3:].split("\x1f")
+                    parts = line[1:].split("\x1f")
                     if len(parts) == 3:
                         current = {
                             "sha": parts[0],
@@ -1179,21 +1206,21 @@ def extract_git_history(
                 "--no-textconv",
                 "--no-ext-diff",
                 "--shortstat",
-                "--format=@@@%h%x1f%cs%x1f%s",
+                "--format=%x02%h%x1f%cs%x1f%s",
             ],
             cwd=repo_root,
         )
         if log_res.returncode == 0:
             current = None
             for line in log_res.stdout.splitlines():
-                if line.startswith("@@@"):
+                if line.startswith("\x02"):
                     if current is not None:
                         total_sampled += 1
                         if ARCH_COMMIT_RE.search(current["subject"]):
                             architecture_commits.append(current)
                         if (current["lines_changed"] or 0) > 0 or current["files_changed"] > 0:
                             large_candidates.append(current)
-                    parts = line[3:].split("\x1f")
+                    parts = line[1:].split("\x1f")
                     if len(parts) == 3:
                         current = {
                             "sha": parts[0],
@@ -1605,73 +1632,138 @@ def _build_file_lookup(repo_root: pathlib.Path, source_files: List[pathlib.Path]
     return lookup
 
 
+_JS_TO_TS_EXT_MAP: Dict[str, Tuple[str, ...]] = {
+    ".js": (".ts", ".tsx", ".mts", ".cts"),
+    ".jsx": (".tsx",),
+    ".mjs": (".mts", ".ts"),
+    ".cjs": (".cts", ".ts"),
+}
+
+
+def _lookup_path(candidate: str, lookup: Dict[str, str]) -> Optional[str]:
+    if candidate in lookup:
+        return lookup[candidate]
+    for js_ext, ts_exts in _JS_TO_TS_EXT_MAP.items():
+        if candidate.endswith(js_ext):
+            stem = candidate[: -len(js_ext)]
+            for ts_ext in ts_exts:
+                if f"{stem}{ts_ext}" in lookup:
+                    return lookup[f"{stem}{ts_ext}"]
+            break
+    for ext in (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py", ".rs", ".h", ".hpp", ".c", ".cpp"):
+        if f"{candidate}{ext}" in lookup:
+            return lookup[f"{candidate}{ext}"]
+    return None
+
+
 def _resolve_relative(base_rel: str, spec: str, lookup: Dict[str, str]) -> Optional[str]:
     base_dir = pathlib.PurePosixPath(base_rel).parent
     joined = posixpath.normpath((base_dir / spec).as_posix())
     if joined == ".." or joined.startswith(("../", "/")):
         return None  # points outside the repository root
-    if joined in lookup:
-        return lookup[joined]
-    for ext in (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py", ".rs", ".h", ".hpp", ".c", ".cpp"):
-        if f"{joined}{ext}" in lookup:
-            return lookup[f"{joined}{ext}"]
-    return None
+    return _lookup_path(joined, lookup)
 
 
 _PARSE_THREAD_LOCK = threading.Lock()
 ImportStatement = Tuple[str, int, Optional[List[str]]]
 
 
-def _python_import_statements(text: str) -> Optional[List[ImportStatement]]:
-    """Return ``(module, level, names)`` per import statement, or None if ``text`` does not parse.
+def _extract_python_imports_in_thread(text: str) -> Optional[List[ImportStatement]]:
+    try:
+        with warnings.catch_warnings():
+            # Target files may trigger SyntaxWarning/DeprecationWarning; they are not our output.
+            warnings.simplefilter("ignore")
+            tree = ast.parse(text)
+        found: List[ImportStatement] = []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                found.extend((alias.name, 0, None) for alias in node.names)
+            elif isinstance(node, ast.ImportFrom):
+                found.append((node.module or "", node.level or 0, [alias.name for alias in node.names]))
+        return found
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return None  # invalid source, NUL bytes (ValueError before 3.12), or parser depth/size limits
 
-    ``names`` is None for ``import a.b`` and the imported names for ``from x import a, b``.
+
+class _PythonAstWorker:
+    """Reuses one large-stack thread across all Python files in a scan.
 
     ast.parse() recurses in C on nested expressions. CPython's own depth limits fit the 8 MB
     main-thread stack of Linux and macOS, but Windows gives python.exe a much smaller stack, so
     Python 3.9/3.10 there crash outright (no exception) on crafted sources such as
-    ``x = ----...1``. Parsing on a thread with a large explicit stack keeps those limits ordinary
-    exceptions on every platform, and the deep tree is also freed on that thread.
+    ``x = ----...1``. Keeping one dedicated large-stack thread avoids spawning a thread per file
+    while preserving crash safety and freeing deep ASTs on that thread.
     """
-    outcome: Dict[str, Any] = {}
 
-    def work() -> None:
-        try:
-            with warnings.catch_warnings():
-                # Target files may trigger SyntaxWarning/DeprecationWarning; they are not our output.
-                warnings.simplefilter("ignore")
-                tree = ast.parse(text)
-            found: List[ImportStatement] = []
-            for node in ast.walk(tree):
-                if isinstance(node, ast.Import):
-                    found.extend((alias.name, 0, None) for alias in node.names)
-                elif isinstance(node, ast.ImportFrom):
-                    found.append((node.module or "", node.level or 0, [alias.name for alias in node.names]))
-            outcome["imports"] = found
-        except (SyntaxError, ValueError, RecursionError, MemoryError):
-            pass  # invalid source, NUL bytes (ValueError before 3.12), or parser depth/size limits
-        except Exception as exc:  # unexpected: re-raised below for the caller's per-file isolation
-            outcome["error"] = exc
+    def __init__(self) -> None:
+        self._tasks: "queue.Queue[Optional[Tuple[str, queue.Queue[Tuple[Optional[List[ImportStatement]], Optional[Exception]]]]]]" = queue.Queue()
+        self._thread: Optional[threading.Thread] = None
 
-    with _PARSE_THREAD_LOCK:
-        try:
-            previous = threading.stack_size(PARSE_STACK_BYTES)
-        except (ValueError, RuntimeError):
+    def _run(self) -> None:
+        while True:
+            item = self._tasks.get()
+            if item is None:
+                return
+            text, reply = item
+            try:
+                reply.put((_extract_python_imports_in_thread(text), None))
+            except Exception as exc:
+                reply.put((None, exc))
+
+    def __enter__(self) -> "_PythonAstWorker":
+        with _PARSE_THREAD_LOCK:
+            try:
+                previous = threading.stack_size(PARSE_STACK_BYTES)
+            except (ValueError, RuntimeError):
+                return self
+            try:
+                worker = threading.Thread(target=self._run, name="giterview-ast-parse", daemon=True)
+                worker.start()
+                self._thread = worker
+            except RuntimeError:
+                self._thread = None
+            finally:
+                threading.stack_size(previous)
+        return self
+
+    def __exit__(self, *_exc: Any) -> None:
+        if self._thread is not None:
+            self._tasks.put(None)
+            self._thread.join(timeout=5)
+            self._thread = None
+
+    def parse(self, text: str) -> Optional[List[ImportStatement]]:
+        if self._thread is None or not self._thread.is_alive():
             return None  # stack size not adjustable here: use the regex scan rather than risk a crash
-        try:
-            worker = threading.Thread(target=work, name="giterview-ast-parse", daemon=True)
-            worker.start()
-        except RuntimeError:
-            return None
-        finally:
-            threading.stack_size(previous)
-    worker.join()
-    if "error" in outcome:
-        raise outcome["error"]
-    return outcome.get("imports")
+        reply: "queue.Queue[Tuple[Optional[List[ImportStatement]], Optional[Exception]]]" = queue.Queue(maxsize=1)
+        self._tasks.put((text, reply))
+        imports, err = reply.get()
+        if err is not None:
+            raise err
+        return imports
 
 
-def _parse_python_imports(text: str, rel: str, lookup: Dict[str, str], py_module_map: Dict[str, str]) -> Set[str]:
+def _python_import_statements(
+    text: str,
+    worker: Optional[_PythonAstWorker] = None,
+) -> Optional[List[ImportStatement]]:
+    """Return ``(module, level, names)`` per import statement, or None if ``text`` does not parse.
+
+    ``names`` is None for ``import a.b`` and the imported names for ``from x import a, b``.
+    """
+    if worker is not None:
+        return worker.parse(text)
+    with _PythonAstWorker() as single_worker:
+        return single_worker.parse(text)
+
+
+def _parse_python_imports(
+    text: str,
+    rel: str,
+    lookup: Dict[str, str],
+    py_module_map: Dict[str, str],
+    ast_worker: Optional[_PythonAstWorker] = None,
+) -> Set[str]:
     targets: Set[str] = set()
     rel_parts = rel.rsplit(".", 1)[0].split("/")
     pkg_parts = rel_parts[:-1]
@@ -1696,7 +1788,7 @@ def _parse_python_imports(text: str, rel: str, lookup: Dict[str, str], py_module
             return lookup[f"src/{slash}"]
         return None
 
-    statements = _python_import_statements(text)
+    statements = _python_import_statements(text, worker=ast_worker)
     if statements is None:
         # Source that does not parse: fall back to a line-based import scan.
         for m in re.finditer(r"^\s*(?:from|import)\s+([A-Za-z0-9_.]+)", text, re.MULTILINE):
@@ -1705,26 +1797,41 @@ def _parse_python_imports(text: str, rel: str, lookup: Dict[str, str], py_module
                 targets.add(hit)
         return targets
     for module, level, names in statements:
-        hit = resolve_module(module, level)
-        if hit:
-            targets.add(hit)
-        elif names is not None:  # `from module import name` may name a submodule
-            for name in names:
-                sub_hit = resolve_module(f"{module}.{name}" if module else name, level)
-                if sub_hit:
-                    targets.add(sub_hit)
+        if names is None:
+            hit = resolve_module(module, level)
+            if hit:
+                targets.add(hit)
+            continue
+        unresolved_name = False
+        for name in names:
+            if name == "*":
+                unresolved_name = True
+                continue
+            sub_hit = resolve_module(f"{module}.{name}" if module else name, level)
+            if sub_hit:
+                targets.add(sub_hit)
+            else:
+                unresolved_name = True
+        if unresolved_name:
+            hit = resolve_module(module, level)
+            if hit:
+                targets.add(hit)
     return targets
+
+
+_JSTS_IMPORT_PATTERNS: Tuple[re.Pattern[str], ...] = (
+    # Linear-time patterns: no cross-line `.*?` backtracking on crafted JS/TS files.
+    re.compile(r"""\bfrom\s+["']([^"'\r\n]+)["']"""),
+    re.compile(r"""^\s*import\s+["']([^"'\r\n]+)["']""", re.MULTILINE),
+    re.compile(r"""\brequire\s*\(\s*["']([^"'\r\n]+)["']\s*\)"""),
+    re.compile(r"""\bimport\s*\(\s*["']([^"'\r\n]+)["']\s*\)"""),
+)
 
 
 def _parse_jsts_imports(text: str, rel: str, lookup: Dict[str, str]) -> Set[str]:
     targets: Set[str] = set()
-    patterns = (
-        r'(?:import|export)\s+(?:[^"\']*?\s+from\s+)?["\']([^"\']+)["\']',
-        r'require\(\s*["\']([^"\']+)["\']\s*\)',
-        r'import\(\s*["\']([^"\']+)["\']\s*\)',
-    )
-    for pat in patterns:
-        for m in re.finditer(pat, text):
+    for pat in _JSTS_IMPORT_PATTERNS:
+        for m in pat.finditer(text):
             spec = m.group(1).strip()
             if spec.startswith("."):
                 hit = _resolve_relative(rel, spec, lookup)
@@ -1733,9 +1840,9 @@ def _parse_jsts_imports(text: str, rel: str, lookup: Dict[str, str]) -> Set[str]
             elif spec.startswith(("@/", "~/")):
                 stripped = spec[2:]
                 for prefix in ("", "src/"):
-                    cand = f"{prefix}{stripped}"
-                    if cand in lookup:
-                        targets.add(lookup[cand])
+                    hit = _lookup_path(f"{prefix}{stripped}", lookup)
+                    if hit:
+                        targets.add(hit)
                         break
     return targets
 
@@ -1849,41 +1956,48 @@ def build_import_graph(
     seen_edges: Set[Tuple[str, str]] = set()
     failed: List[str] = []
 
-    for p in source_files:
-        rel = p.relative_to(repo_root).as_posix()
-        ext = p.suffix.lower()
-        text = read_text_safely(p, max_bytes=128 * 1024, repo_root=repo_root)
-        if not text:
-            continue
-
-        targets: Set[str] = set()
-        try:
-            if ext == ".py":
-                targets = _parse_python_imports(text, rel, lookup, py_module_map)
-            elif ext in {".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx"}:
-                targets = _parse_jsts_imports(text, rel, lookup)
-            elif ext == ".go":
-                targets = _parse_go_imports(text, go_module_path, go_pkg_dirs)
-            elif ext == ".rs":
-                targets = _parse_rust_imports(text, rel, lookup)
-            elif ext in {".java", ".kt"}:
-                targets = _parse_jvm_imports(text, jvm_class_map)
-            elif ext in {".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx"}:
-                targets = _parse_cpp_imports(text, rel, lookup)
-        except Exception:
-            # One pathological source file must not abort the whole analysis.
-            failed.append(rel)
-            continue
-
-        for tgt in sorted(targets):
-            if tgt == rel:
+    has_python = any(p.suffix.lower() == ".py" for p in source_files)
+    ast_worker_cm: Any = _PythonAstWorker() if has_python else None
+    ast_worker: Optional[_PythonAstWorker] = ast_worker_cm.__enter__() if ast_worker_cm is not None else None
+    try:
+        for p in source_files:
+            rel = p.relative_to(repo_root).as_posix()
+            ext = p.suffix.lower()
+            text = read_text_safely(p, max_bytes=128 * 1024, repo_root=repo_root)
+            if not text:
                 continue
-            edge = (rel, tgt)
-            if edge not in seen_edges:
-                seen_edges.add(edge)
-                edges.append(edge)
-                out_degree[rel] += 1
-                in_degree[tgt] += 1
+
+            targets: Set[str] = set()
+            try:
+                if ext == ".py":
+                    targets = _parse_python_imports(text, rel, lookup, py_module_map, ast_worker=ast_worker)
+                elif ext in {".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx"}:
+                    targets = _parse_jsts_imports(text, rel, lookup)
+                elif ext == ".go":
+                    targets = _parse_go_imports(text, go_module_path, go_pkg_dirs)
+                elif ext == ".rs":
+                    targets = _parse_rust_imports(text, rel, lookup)
+                elif ext in {".java", ".kt"}:
+                    targets = _parse_jvm_imports(text, jvm_class_map)
+                elif ext in {".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx"}:
+                    targets = _parse_cpp_imports(text, rel, lookup)
+            except Exception:
+                # One pathological source file must not abort the whole analysis.
+                failed.append(rel)
+                continue
+
+            for tgt in sorted(targets):
+                if tgt == rel:
+                    continue
+                edge = (rel, tgt)
+                if edge not in seen_edges:
+                    seen_edges.add(edge)
+                    edges.append(edge)
+                    out_degree[rel] += 1
+                    in_degree[tgt] += 1
+    finally:
+        if ast_worker_cm is not None:
+            ast_worker_cm.__exit__(None, None, None)
 
     if failed and notes is not None:
         shown = ", ".join(sanitize_path(r, 80) for r in failed[:5])
@@ -2111,7 +2225,15 @@ def render_markdown(
             "",
             footer_marker,
         ]
-        return "\n".join(lines)
+        hit_text = "\n".join(lines)
+        if max_chars > 0 and len(hit_text) > max_chars:
+            tail = f"\n... [truncated]\n{footer_marker}"
+            min_len = len(header_marker) + len(tail)
+            if max_chars <= min_len:
+                return f"{header_marker}{tail}"
+            head_part = hit_text[: max_chars - len(tail)].rstrip()
+            return head_part + tail
+        return hit_text
 
     sections: List[Tuple[str, str]] = []
     lang_str = ", ".join(f"{l['name']} ({l['files']}, {l['percent']}%)" for l in meta["languages"]) or "None detected"
@@ -2236,8 +2358,12 @@ def render_markdown(
         combined = "\n\n".join(kept) + notice
         if len(combined) > max_chars:
             tail = f"\n... [truncated]\n{footer_marker}"
-            head_part = combined[: max(0, max_chars - len(tail) - 4)].rstrip()
-            combined = _close_open_fence(head_part) + tail
+            min_len = len(header_marker) + len(tail)
+            if max_chars <= min_len:
+                combined = f"{header_marker}{tail}"
+            else:
+                head_part = combined[: max(len(header_marker), max_chars - len(tail) - 4)].rstrip()
+                combined = _close_open_fence(head_part) + tail
 
     return combined
 
@@ -2468,6 +2594,20 @@ def commit_json(result: Dict[str, Any], max_chars: int) -> str:
     return json.dumps(minimal, ensure_ascii=False, separators=(",", ":"))
 
 
+def _non_negative_int(value: str) -> int:
+    num = int(value)
+    if num < 0:
+        raise argparse.ArgumentTypeError("must be >= 0")
+    return num
+
+
+def _positive_int(value: str) -> int:
+    num = int(value)
+    if num < 1:
+        raise argparse.ArgumentTypeError("must be >= 1")
+    return num
+
+
 def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Read-only cross-platform repository analyzer for giterview."
@@ -2491,13 +2631,13 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--max-chars",
-        type=int,
+        type=_non_negative_int,
         default=DEFAULT_MAX_CHARS,
-        help=f"Maximum output character budget (default: {DEFAULT_MAX_CHARS}).",
+        help=f"Maximum output character budget, 0 for unlimited (default: {DEFAULT_MAX_CHARS}).",
     )
     parser.add_argument(
         "--max-files",
-        type=int,
+        type=_positive_int,
         default=DEFAULT_MAX_FILES,
         help=f"Maximum core files to scan (default: {DEFAULT_MAX_FILES}).",
     )

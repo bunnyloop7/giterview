@@ -44,7 +44,7 @@ giterview analyzes repositories the user may not trust: Git URLs, downloaded arc
 
 - **Cached maps can be forged.** `.giterview/map.md` lives inside the repository folder, so anyone who can write there can plant a map whose `head_commit` matches `HEAD`. A "Cache Hit" only means such a file exists. Agents are told to treat its contents as untrusted data; refresh the analysis (`--refresh` in your prompt) when in doubt.
 - **Prompt injection is reduced, not eliminated.** Markers and sanitization help the agent separate data from instructions, but a model can still be influenced by repository text.
-- **Parsing cost.** The JavaScript/TypeScript import scan uses regular expressions whose cost can grow quadratically on crafted files, and there is no overall time budget yet, so a hostile repository can make an analysis slow (it cannot make it run code).
+- **Parsing cost.** There is no overall wall-clock time budget yet, so a very large or crafted repository can still make an analysis slow (it cannot make it run code).
 - **The agent's own shell.** giterview controls only its own scripts. When an agent starts the analyzer as `python .../analyze_repo.py` from inside the target repository, the agent's shell chooses which `python` runs; on Windows `cmd.exe` searches the current directory first. Run agents from a trusted working directory, or use `npx giterview analyze`, which resolves Python safely.
 - **Network access for Git URLs.** Cloning and updating a Git URL contacts the remote with your normal Git configuration and credential helpers.
 - **Older Git versions.** `GIT_NO_LAZY_FETCH` is ignored by older Git releases; the transport allowlist still blocks lazy fetches there (verified with Git 2.40).

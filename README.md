@@ -58,7 +58,7 @@ Outputs **5–10 core architectural decisions** in a single structured pass:
   sizing from `--shortstat` to tree-only `--name-only --no-renames` (0 historical blob fetches).
 - **Alternatives & Tradeoffs**: Shallow clones (`--depth=50`) lose initial architecture commits;
   tree-only mode keeps full commit history while trading exact line counts for zero network stalls.
-- **Evidence**: `skills/giterview/scripts/analyze_repo.py:L631-L639` (`is_partial_clone`), `L1086-L1208` (`extract_git_history`), commit `67c17a1`
+- **Evidence**: `skills/giterview/scripts/analyze_repo.py:L646-L654` (`is_partial_clone`), `L1098-L1298` (`extract_git_history`), commit `67c17a1`
 ```
 
 ### 2. Interactive Interview Mode

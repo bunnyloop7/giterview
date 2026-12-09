@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import pathlib
 import shutil
@@ -260,6 +261,39 @@ class TestInstallUpgrades(unittest.TestCase):
             out = _run_node("install", "--agents", "grok", "--home", str(home))
             self.assertIn("skipped (installed v99.0.0 is newer than", out)
             self.assertIn("[grok] copied:", _run_node("install", "--agents", "grok", "--force", "--home", str(home)))
+
+    def test_manifest_versions_stay_in_sync(self) -> None:
+        paths = (
+            "package.json",
+            "plugin.json",
+            ".claude-plugin/plugin.json",
+            ".claude-plugin/marketplace.json",
+        )
+        versions = {}
+        for rel in paths:
+            doc = json.loads((REPO_ROOT / rel).read_text(encoding="utf-8"))
+            versions[rel] = doc["plugins"][0]["version"] if rel.endswith("marketplace.json") else doc["version"]
+        self.assertEqual(len(set(versions.values())), 1, f"Manifest version mismatch: {versions}")
+
+    @unittest.skipIf(NODE is None, "node not installed")
+    def test_node_cli_link_idempotency_and_analyze_arg_passthrough(self) -> None:
+        assert NODE is not None
+        with tempfile.TemporaryDirectory() as tmp:
+            home = pathlib.Path(tmp) / "home"
+            out1 = _run_node("install", "--agents", "grok", "--link", "--home", str(home))
+            self.assertIn("[grok] linked", out1)
+            out2 = _run_node("install", "--agents", "grok", "--link", "--home", str(home))
+            self.assertIn("[grok] unchanged (already linked)", out2)
+            _run_node("install", "--agents", "grok", "--uninstall", "--home", str(home))
+
+        res = subprocess.run(
+            [NODE, NODE_CLI, "analyze", "-v"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        self.assertNotEqual(res.returncode, 0, "analyze -v must pass through to analyzer, not print CLI version")
+        self.assertIn("unrecognized arguments: -v", res.stderr)
 
 
 if __name__ == "__main__":
