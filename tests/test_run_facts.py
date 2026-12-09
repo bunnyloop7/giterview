@@ -303,6 +303,55 @@ class TestHowItRuns(unittest.TestCase):
             report = analyze_repo.analyze_repository(str(root))
             self.assertEqual(report["how_it_runs"]["routes"], [])
 
+    def test_python_router_prefixes_and_fullstack_subproject_graph(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp) / "fullstack"
+            _write(root, "backend/app/__init__.py", "")
+            _write(root, "backend/app/models.py", "class Item:\n    pass\n")
+            _write(root, "backend/app/api/__init__.py", "")
+            _write(root, "backend/app/api/routes/__init__.py", "")
+            _write(root, "backend/app/api/routes/utils.py", "def unrelated():\n    pass\n")
+            _write(
+                root,
+                "backend/app/api/routes/items.py",
+                "from fastapi import APIRouter, FastAPI\n"
+                "from app.models import Item\n"
+                "import utils\n\n"
+                'app = FastAPI()\n'
+                'router = APIRouter(prefix="/items", tags=["items"])\n'
+                'bp = Blueprint("legacy", __name__, url_prefix="/legacy")\n\n'
+                '@router.get("/")\ndef list_items():\n    return []\n\n'
+                '@router.post("/{id}")\ndef update_item(id: int):\n    return id\n\n'
+                '@bp.route("/ping")\ndef ping():\n    return "ok"\n\n'
+                '@app.get("/health")\ndef health():\n    return "ok"\n',
+            )
+            _write(root, "frontend/src/lib/api.ts", "export const fetchItems = () => [];\n")
+            _write(
+                root,
+                "frontend/src/components/ItemList.tsx",
+                "import { fetchItems } from '../lib/api';\nexport const ItemList = () => fetchItems();\n",
+            )
+            report = analyze_repo.analyze_repository(str(root))
+            edges = _edges(report)
+            self.assertIn(("backend/app/api/routes/items.py", "backend/app/models.py"), edges)
+            # `import utils` inside a package must not falsely resolve to a sibling routes/utils.py.
+            self.assertNotIn(("backend/app/api/routes/items.py", "backend/app/api/routes/utils.py"), edges)
+            self.assertIn(("frontend/src/components/ItemList.tsx", "frontend/src/lib/api.ts"), edges)
+
+            routes = {(r["method"], r["path"]) for r in report["how_it_runs"]["routes"]}
+            self.assertIn(("GET", "/items"), routes)
+            self.assertIn(("POST", "/items/{id}"), routes)
+            self.assertIn(("ANY", "/legacy/ping"), routes)
+            self.assertIn(("GET", "/health"), routes)
+            self.assertNotIn(("GET", "/"), routes)
+
+            diagram = report["module_graph"]["mermaid"] or ""
+            self.assertTrue(diagram.startswith("flowchart LR"))
+            self.assertIn('["frontend/src/components"]', diagram)
+            self.assertIn('["frontend/src/lib"]', diagram)
+            self.assertIn('["backend/app/api"]', diagram)
+            self.assertIn('["backend/app"]', diagram)
+
 
 class TestKeySymbolsAndDiagram(unittest.TestCase):
     def test_key_symbols_are_citable_and_prefer_large_public_definitions(self) -> None:
