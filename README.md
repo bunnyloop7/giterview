@@ -130,6 +130,7 @@ flowchart LR
 - **Shared Architecture Cache & Session Continuity**: Stores `<repo>/.giterview/map.md` (keyed by `HEAD` commit), one `map.<topic>.md` per focused topic (`--scope`), and `<repo>/.giterview/log.md` (append-only session log). Fast `--check-cache-only` exits immediately on cache hits (reused only while citations still verify); when `log.md` exists, subsequent interviews resume uncovered decisions or re-drill previously missed constraints, with optional **Project Defense** and **Security & Operations** lenses.
 - **Diff & PR Mode (`--diff`)**: Explains or quizzes you specifically on uncommitted working-tree edits (`--diff`) or any branch/PR commit range (`--diff main..HEAD`, `--diff HEAD~3..HEAD`) — extracting changed files, commits, impacted symbols, touched routes/env vars, and sanitized diff excerpts without overwriting `.giterview/map.md` or opening sensitive files.
 - **Citation Verifier**: `--verify-map` checks the `path:Lstart-Lend` ranges, symbols, and commit SHAs cited in a written map (up to 400 citations) against the repository (file exists, range within the file, symbol inside the cited file, commit present) and exits `0` (PASS) or `3` (FAIL), so agents fix or drop unverifiable claims before presenting them.
+- **Offline Interactive HTML Tour (`--export-html`)**: Deterministically renders a verified `.giterview/map.md` into a self-contained `.giterview/tour.html` with Overview / How It Runs, an offline inline SVG module diagram, searchable Q&A cards with a Level 1–4 depth switcher, and interactive Interview flashcards (Constraint 1/2, Hint, Choices, Reveal, and progress bar) — zero LLM tokens, zero external CDNs, strict HTML escaping, and `default-src 'none'` CSP.
 - **How It Runs**: Lists the package manager, run commands from package scripts, Makefile, Procfile, Dockerfile, and compose files (secret-looking values masked, never executed), environment variable *names* with the line that reads each (values are never read), HTTP routes and pages (Express/Fastify/Hono, NestJS, FastAPI/Flask, Django, Go, Spring, ASP.NET, Laravel, Rails, Next.js), and sensitive file names such as `.env` (never opened).
 - **Zero Git Pollution**: Automatically registers `.giterview/` in `<gitdir>/info/exclude` (including Git worktrees), leaving `git status` and `.gitignore` untouched.
 - **Cross-Platform Analyzer (`bash`-free)**: `skills/giterview/scripts/analyze_repo.py` uses only the Python 3.9+ standard library and runs identically on Windows (PowerShell), macOS, and Linux.
@@ -283,6 +284,9 @@ python skills/giterview/scripts/analyze_repo.py . --scope "auth flow" --time-bud
 # Analyze uncommitted working-tree changes or a branch/PR commit range (read-only, skips map.md)
 python skills/giterview/scripts/analyze_repo.py . --diff
 python skills/giterview/scripts/analyze_repo.py . --diff main..HEAD
+
+# Export a verified map to a standalone offline interactive HTML tour (.giterview/tour.html)
+python skills/giterview/scripts/analyze_repo.py . --export-html
 
 # One commit's message and changed files through the hardened Git wrapper
 # (agents use this instead of running `git show` inside an untrusted repository)

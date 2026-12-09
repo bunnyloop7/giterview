@@ -16,6 +16,7 @@ import bisect
 import collections
 import datetime
 import hashlib
+import html
 import json
 import locale
 import os
@@ -28,6 +29,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -5231,6 +5233,704 @@ def verification_json(result: Dict[str, Any], max_chars: int) -> str:
     return json.dumps(minimal, ensure_ascii=False, separators=(",", ":"))
 
 
+_HTML_INLINE_CODE_RE = re.compile(r"`([^`\r\n]+)`")
+_HTML_BOLD_RE = re.compile(r"\*\*([^*\r\n]+)\*\*")
+_HTML_ITALIC_RE = re.compile(r"(?<!\*)\*([^*\r\n]+)\*(?!\*)")
+_MERMAID_EDGE_RE = re.compile(
+    r"""^\s*([A-Za-z_]\w*)(?:\["([^"\r\n]{1,80})"\])?\s*-->\s*(?:\|([^|\r\n]{1,24})\|\s*)?"""
+    r"""([A-Za-z_]\w*)(?:\["([^"\r\n]{1,80})"\])?\s*$"""
+)
+
+
+def tour_html_file_name(scope_slug: Optional[str] = None) -> str:
+    return f"tour.{scope_slug}.html" if scope_slug else "tour.html"
+
+
+def _escape_inline_md(text: str) -> str:
+    """HTML-escape untrusted repository text first, then apply safe inline formatting only."""
+    escaped = html.escape(text, quote=True)
+    # Protect inline code spans so asterisks inside code are not turned into italics.
+    tokens: List[str] = []
+
+    def _stash_code(m: re.Match[str]) -> str:
+        tokens.append(f"<code>{m.group(1)}</code>")
+        return f"\x00CODE{len(tokens) - 1}\x00"
+
+    escaped = _HTML_INLINE_CODE_RE.sub(_stash_code, escaped)
+    escaped = _HTML_BOLD_RE.sub(r"<strong>\1</strong>", escaped)
+    escaped = _HTML_ITALIC_RE.sub(r"<em>\1</em>", escaped)
+    for idx, snippet in enumerate(tokens):
+        escaped = escaped.replace(f"\x00CODE{idx}\x00", snippet)
+    return escaped
+
+
+def _render_mermaid_svg(mermaid_source: str) -> Optional[str]:
+    """Deterministically render a simple Mermaid `flowchart LR` into an offline inline SVG."""
+    nodes: Dict[str, str] = {}
+    edges: List[Tuple[str, str, str]] = []
+    for line in mermaid_source.splitlines():
+        m = _MERMAID_EDGE_RE.match(line)
+        if not m:
+            continue
+        src, src_lbl, weight, dst, dst_lbl = m.groups()
+        if src_lbl:
+            nodes[src] = src_lbl
+        else:
+            nodes.setdefault(src, src)
+        if dst_lbl:
+            nodes[dst] = dst_lbl
+        else:
+            nodes.setdefault(dst, dst)
+        edges.append((src, dst, (weight or "").strip()))
+    if not nodes or not edges:
+        return None
+
+    in_deg: collections.Counter[str] = collections.Counter()
+    out_adj: Dict[str, List[str]] = collections.defaultdict(list)
+    for src, dst, _ in edges:
+        in_deg[dst] += 1
+        out_adj[src].append(dst)
+
+    # Assign left-to-right layers deterministically (bounded to handle cycles cleanly).
+    layer: Dict[str, int] = {n: 0 for n in nodes}
+    for _ in range(min(len(nodes), 6)):
+        changed = False
+        for src, dst, _ in edges:
+            if src != dst and layer[dst] < min(layer[src] + 1, 3):
+                layer[dst] = min(layer[src] + 1, 3)
+                changed = True
+        if not changed:
+            break
+
+    columns: Dict[int, List[str]] = collections.defaultdict(list)
+    for nid in nodes:
+        columns[layer[nid]].append(nid)
+    for col in columns.values():
+        col.sort(key=lambda n: (-len(out_adj[n]), in_deg[n], nodes[n]))
+
+    col_keys = sorted(columns.keys())
+    box_w, box_h, col_gap, row_gap = 190, 42, 74, 24
+    pad_x, pad_y = 24, 24
+    pos: Dict[str, Tuple[int, int]] = {}
+    max_rows = max(len(c) for c in columns.values())
+    for ci, ck in enumerate(col_keys):
+        x = pad_x + ci * (box_w + col_gap)
+        for ri, nid in enumerate(columns[ck]):
+            y = pad_y + ri * (box_h + row_gap)
+            pos[nid] = (x, y)
+
+    width = pad_x * 2 + len(col_keys) * box_w + max(0, len(col_keys) - 1) * col_gap
+    height = pad_y * 2 + max_rows * box_h + max(0, max_rows - 1) * row_gap
+    svg_parts = [
+        f'<svg class="module-svg" viewBox="0 0 {width} {height}" role="img" '
+        'aria-label="Repository module dependency diagram">',
+        "<defs><marker id=\"gv-arrow\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" "
+        "markerWidth=\"6\" markerHeight=\"6\" orient=\"auto-start-reverse\">"
+        '<path d="M 0 1 L 10 5 L 0 9 z" fill="currentColor"/></marker></defs>',
+    ]
+    for src, dst, weight in edges:
+        sx, sy = pos[src]
+        dx, dy = pos[dst]
+        if sx < dx:
+            x1, y1 = sx + box_w, sy + box_h // 2
+            x2, y2 = dx, dy + box_h // 2
+            cx = (x1 + x2) // 2
+            d_attr = f"M {x1} {y1} C {cx} {y1}, {cx} {y2}, {x2} {y2}"
+            lx, ly = cx, (y1 + y2) // 2 - 6
+        elif sx > dx:
+            x1, y1 = sx, sy + box_h // 2
+            x2, y2 = dx + box_w, dy + box_h // 2
+            cx = (x1 + x2) // 2
+            d_attr = f"M {x1} {y1} C {cx} {y1}, {cx} {y2}, {x2} {y2}"
+            lx, ly = cx, (y1 + y2) // 2 - 6
+        else:
+            x1, y1 = sx + box_w, sy + box_h // 2
+            x2, y2 = dx + box_w, dy + box_h // 2
+            bend = sx + box_w + 32
+            d_attr = f"M {x1} {y1} C {bend} {y1}, {bend} {y2}, {x2} {y2}"
+            lx, ly = bend + 4, (y1 + y2) // 2
+        svg_parts.append(
+            f'<path class="edge-line" d="{d_attr}" fill="none" marker-end="url(#gv-arrow)"/>'
+        )
+        if weight:
+            svg_parts.append(
+                f'<text class="edge-label" x="{lx}" y="{ly}" text-anchor="middle">'
+                f"{html.escape(weight, quote=True)}</text>"
+            )
+    for nid, label in nodes.items():
+        x, y = pos[nid]
+        shown = label if len(label) <= 24 else "..." + label[-21:]
+        svg_parts.append(
+            f'<g class="node-group"><rect class="node-box" x="{x}" y="{y}" '
+            f'width="{box_w}" height="{box_h}" rx="8"/>'
+            f"<title>{html.escape(label, quote=True)}</title>"
+            f'<text class="node-text" x="{x + box_w // 2}" y="{y + box_h // 2 + 5}" '
+            f'text-anchor="middle">{html.escape(shown, quote=True)}</text></g>'
+        )
+    svg_parts.append("</svg>")
+    return "\n".join(svg_parts)
+
+
+def parse_map_for_html(map_text: str) -> Dict[str, Any]:
+    """Parse a giterview `.giterview/map.md` into structured sections and decision cards."""
+    fm = parse_front_matter(map_text)
+    lines = map_text.splitlines()
+    start = 0
+    if lines and lines[0].strip() == "---":
+        for i in range(1, min(len(lines), 45)):
+            if lines[i].strip() == "---":
+                start = i + 1
+                break
+
+    title = fm.get("repo") or "Repository"
+    sections: List[Dict[str, Any]] = []
+    decisions: List[Dict[str, Any]] = []
+    mermaid_blocks: List[str] = []
+
+    current_section: Optional[Dict[str, Any]] = None
+    current_decision: Optional[Dict[str, Any]] = None
+    current_field: Optional[str] = None
+    in_fence = False
+    fence_lang = ""
+    fence_buf: List[str] = []
+
+    field_aliases = {
+        "problem": "problem",
+        "question (problem)": "problem",
+        "constraints": "constraints",
+        "actual design": "design",
+        "actual design (answer)": "design",
+        "alternatives & tradeoffs": "tradeoffs",
+        "failure modes & limits": "failure_modes",
+        "evidence": "evidence",
+        "interview progression prompts": "interview",
+    }
+
+    for raw in lines[start:]:
+        stripped = raw.strip()
+        if stripped.startswith("```"):
+            if not in_fence:
+                in_fence = True
+                fence_lang = stripped[3:].strip().lower()
+                fence_buf = []
+            else:
+                in_fence = False
+                block_text = "\n".join(fence_buf).strip()
+                if fence_lang == "mermaid" and block_text:
+                    mermaid_blocks.append(block_text)
+                elif current_section is not None and block_text:
+                    current_section["code_blocks"].append({"lang": fence_lang, "text": block_text})
+                fence_lang = ""
+                fence_buf = []
+            continue
+        if in_fence:
+            fence_buf.append(raw)
+            continue
+        if not stripped:
+            continue
+        if stripped.startswith("# ") and not stripped.startswith("## "):
+            title = stripped[2:].strip()
+            continue
+        if stripped.startswith("## "):
+            current_decision = None
+            current_field = None
+            heading = stripped[3:].strip()
+            current_section = {"heading": heading, "items": [], "code_blocks": []}
+            if "architectural decisions" not in heading.lower():
+                sections.append(current_section)
+            continue
+        if _DECISION_HEADING_RE.match(stripped):
+            heading = re.sub(r"^#{2,4}\s+", "", stripped).strip()
+            current_decision = {
+                "heading": heading,
+                "problem": [],
+                "constraints": [],
+                "design": [],
+                "tradeoffs": [],
+                "failure_modes": [],
+                "evidence": [],
+                "interview": {"initial": "", "c1": "", "c2": "", "hint": "", "choices": ""},
+                "other": [],
+            }
+            decisions.append(current_decision)
+            current_field = None
+            continue
+
+        if current_decision is not None:
+            is_sub = raw.startswith(("  ", "\t"))
+            bullet = stripped[2:].strip() if stripped.startswith(("- ", "* ")) else stripped
+            if not is_sub:
+                m_field = re.match(r"^\*\*([^*]+)\*\*(?:\s*\*[^*]+\*)?\s*:\s*(.*)$", bullet)
+                if m_field:
+                    key_norm = m_field.group(1).strip().lower()
+                    val = m_field.group(2).strip()
+                    mapped = field_aliases.get(key_norm)
+                    if mapped:
+                        current_field = mapped
+                        if val and mapped != "interview":
+                            current_decision[mapped].append(val)
+                        continue
+                if current_field and current_field != "interview":
+                    current_decision[current_field].append(bullet)
+                else:
+                    current_decision["other"].append(bullet)
+            else:
+                if current_field == "interview":
+                    m_sub = re.match(r"^\*([^*]+)\*\s*:\s*(.*)$", bullet)
+                    if m_sub:
+                        sub_k = m_sub.group(1).strip().lower()
+                        sub_v = m_sub.group(2).strip()
+                        if "initial" in sub_k:
+                            current_decision["interview"]["initial"] = sub_v
+                        elif "constraint" in sub_k and "1" in sub_k:
+                            current_decision["interview"]["c1"] = sub_v
+                        elif "constraint" in sub_k and "2" in sub_k:
+                            current_decision["interview"]["c2"] = sub_v
+                        elif "hint" in sub_k:
+                            current_decision["interview"]["hint"] = sub_v
+                        elif "choice" in sub_k:
+                            current_decision["interview"]["choices"] = sub_v
+                        continue
+                if current_field and current_field != "interview":
+                    current_decision[current_field].append(bullet)
+                else:
+                    current_decision["other"].append(bullet)
+        elif current_section is not None:
+            is_sub = raw.startswith(("  ", "\t"))
+            bullet = stripped[2:].strip() if stripped.startswith(("- ", "* ")) else stripped
+            current_section["items"].append({"text": bullet, "sub": is_sub})
+
+    return {
+        "front_matter": fm,
+        "title": title,
+        "sections": sections,
+        "decisions": decisions,
+        "mermaid": mermaid_blocks[0] if mermaid_blocks else None,
+    }
+
+
+def render_tour_html(
+    map_text: str,
+    verification: Dict[str, Any],
+    repo_name: str,
+) -> str:
+    """Deterministically render a verified map.md into a self-contained, XSS-safe offline HTML tour."""
+    parsed = parse_map_for_html(map_text)
+    fm = parsed["front_matter"]
+    title = parsed["title"] or f"Architecture Tour: {repo_name}"
+    head_short = (fm.get("head_commit") or "non-git")[:7]
+    scope_label = fm.get("scope") or "full-repo"
+    analyzed_at = fm.get("analyzed_at") or ""
+
+    v_ok = bool(verification.get("ok"))
+    v_chk = verification.get("checked") or {}
+    v_badge_cls = "badge-pass" if v_ok else "badge-fail"
+    v_badge_text = (
+        f"Verified PASS · {v_chk.get('files', 0)} paths · {v_chk.get('line_ranges', 0)} ranges · "
+        f"{v_chk.get('symbols', 0)} symbols · {v_chk.get('commits', 0)} commits"
+        if v_ok
+        else f"Verification FAIL · {verification.get('errors', 0)} error(s)"
+    )
+
+    sections_html: List[str] = []
+    for sec in parsed["sections"]:
+        h_lower = sec["heading"].lower()
+        banner = ""
+        if "how it runs" in h_lower:
+            banner = (
+                '<p class="safety-note">Commands listed below are copied from repository files '
+                "(read-only) — review before running. Environment variables are names only.</p>"
+            )
+        items_html = "".join(
+            f'<li class="{"sub-item" if it["sub"] else ""}">{_escape_inline_md(it["text"])}</li>'
+            for it in sec["items"]
+        )
+        sections_html.append(
+            f'<section class="card"><h2>{html.escape(sec["heading"], quote=True)}</h2>'
+            f"{banner}<ul>{items_html}</ul></section>"
+        )
+
+    mermaid_html = ""
+    if parsed["mermaid"]:
+        svg = _render_mermaid_svg(parsed["mermaid"])
+        raw_escaped = html.escape(parsed["mermaid"], quote=True)
+        svg_part = f'<div class="svg-wrap">{svg}</div>' if svg else ""
+        mermaid_html = (
+            '<section class="card"><h2>Module Dependency Diagram</h2>'
+            f"{svg_part}"
+            '<details class="mermaid-raw"><summary>Mermaid source</summary>'
+            f"<pre><code>{raw_escaped}</code></pre></details></section>"
+        )
+
+    qa_cards: List[str] = []
+    quiz_cards: List[str] = []
+    for idx, dec in enumerate(parsed["decisions"], 1):
+        heading_esc = html.escape(dec["heading"], quote=True)
+        search_blob = html.escape(
+            " ".join(
+                [dec["heading"], *dec["problem"], *dec["constraints"], *dec["design"], *dec["evidence"]]
+            ).lower(),
+            quote=True,
+        )
+
+        def _render_block(label: str, items: List[str], min_level: int, css_cls: str = "") -> str:
+            if not items:
+                return ""
+            body = "".join(f"<li>{_escape_inline_md(x)}</li>" for x in items)
+            return (
+                f'<div class="field {css_cls}" data-min-level="{min_level}">'
+                f"<h4>{html.escape(label, quote=True)}</h4><ul>{body}</ul></div>"
+            )
+
+        qa_cards.append(
+            f'<article class="card decision-card" data-search="{search_blob}">'
+            f"<h3>{heading_esc}</h3>"
+            f'{_render_block("Problem", dec["problem"], 1)}'
+            f'{_render_block("Constraints", dec["constraints"], 3)}'
+            f'{_render_block("Actual Design", dec["design"], 1, "field-answer")}'
+            f'{_render_block("Alternatives & Tradeoffs", dec["tradeoffs"], 3)}'
+            f'{_render_block("Failure Modes & Limits", dec["failure_modes"], 4, "field-warn")}'
+            f'{_render_block("Code & Commit Evidence", dec["evidence"], 1, "field-evidence")}'
+            "</article>"
+        )
+
+        iv = dec["interview"]
+        prompt_text = iv["initial"] or (" ".join(dec["problem"]) if dec["problem"] else dec["heading"])
+        c1_html = (
+            f'<div class="reveal-box hidden" data-box="c1"><strong>Constraint 1:</strong> '
+            f'{_escape_inline_md(iv["c1"])}</div>'
+            if iv["c1"]
+            else ""
+        )
+        c2_html = (
+            f'<div class="reveal-box hidden" data-box="c2"><strong>Constraint 2:</strong> '
+            f'{_escape_inline_md(iv["c2"])}</div>'
+            if iv["c2"]
+            else ""
+        )
+        hint_html = (
+            f'<div class="reveal-box hidden" data-box="hint"><strong>Hint:</strong> '
+            f'{_escape_inline_md(iv["hint"])}</div>'
+            if iv["hint"]
+            else ""
+        )
+        choices_html = (
+            f'<div class="reveal-box hidden" data-box="choices"><strong>Choices:</strong> '
+            f'{_escape_inline_md(iv["choices"])}</div>'
+            if iv["choices"]
+            else ""
+        )
+        ans_items = (
+            _render_block("Actual Design", dec["design"], 1, "field-answer")
+            + _render_block("Alternatives & Tradeoffs", dec["tradeoffs"], 1)
+            + _render_block("Evidence", dec["evidence"], 1, "field-evidence")
+        )
+        btn_c1 = '<button type="button" class="btn-step" data-toggle="c1">+ Constraint 1</button>' if c1_html else ""
+        btn_c2 = '<button type="button" class="btn-step" data-toggle="c2">+ Constraint 2</button>' if c2_html else ""
+        btn_hint = '<button type="button" class="btn-step" data-toggle="hint">Hint</button>' if hint_html else ""
+        btn_choices = (
+            '<button type="button" class="btn-step" data-toggle="choices">Choices (A/B/C)</button>'
+            if choices_html
+            else ""
+        )
+        quiz_cards.append(
+            f'<article class="card quiz-card" data-quiz-id="{idx}">'
+            f'<div class="quiz-head"><h3>Question {idx}: {heading_esc}</h3>'
+            f'<button type="button" class="btn-done" data-done="{idx}">Mark Reviewed</button></div>'
+            f'<p class="prompt-text">{_escape_inline_md(prompt_text)}</p>'
+            f'<div class="btn-row">{btn_c1}{btn_c2}{btn_hint}{btn_choices}'
+            '<button type="button" class="btn-reveal" data-toggle="answer">Reveal Actual Design</button></div>'
+            f"{c1_html}{c2_html}{hint_html}{choices_html}"
+            f'<div class="reveal-box answer-box hidden" data-box="answer">{ans_items}</div>'
+            "</article>"
+        )
+
+    total_decisions = len(parsed["decisions"])
+    return f"""<!DOCTYPE html>
+<html lang="{html.escape(fm.get('language') or 'en', quote=True)}" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline';">
+<title>{html.escape(title, quote=True)} — giterview</title>
+<style>
+:root {{
+  --bg: #0f172a; --surface: #1e293b; --surface2: #0b1220; --text: #e2e8f0; --muted: #94a3b8;
+  --border: #334155; --accent: #38bdf8; --ok: #22c55e; --warn: #f59e0b; --fail: #ef4444;
+}}
+[data-theme="light"] {{
+  --bg: #f8fafc; --surface: #ffffff; --surface2: #f1f5f9; --text: #0f172a; --muted: #475569;
+  --border: #cbd5e1; --accent: #0284c7; --ok: #15803d; --warn: #b45309; --fail: #b91c1c;
+}}
+* {{ box-sizing: border-box; }}
+body {{ margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; }}
+.wrap {{ max-width: 980px; margin: 0 auto; padding: 24px 18px 64px; }}
+header {{ display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; border-bottom: 1px solid var(--border); padding-bottom: 16px; margin-bottom: 18px; }}
+h1 {{ margin: 0 0 6px; font-size: 1.6rem; }}
+.meta-row {{ display: flex; flex-wrap: wrap; gap: 8px; font-size: 0.85rem; color: var(--muted); }}
+.pill {{ display: inline-block; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); font-size: 0.8rem; }}
+.badge-pass {{ border-color: var(--ok); color: var(--ok); }}
+.badge-fail {{ border-color: var(--fail); color: var(--fail); }}
+.tabs {{ display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }}
+button {{ font: inherit; cursor: pointer; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: 7px 13px; }}
+button:hover {{ border-color: var(--accent); }}
+.tab.active, .lvl-btn.active {{ background: var(--accent); color: #0b1220; border-color: var(--accent); font-weight: 600; }}
+.toolbar {{ display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 16px; }}
+input[type="search"] {{ flex: 1; min-width: 200px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; }}
+.card {{ background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; margin-bottom: 14px; }}
+.card h2 {{ margin: 0 0 10px; font-size: 1.15rem; color: var(--accent); }}
+.card h3 {{ margin: 0 0 12px; font-size: 1.08rem; }}
+.card h4 {{ margin: 10px 0 4px; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }}
+ul {{ margin: 0; padding-left: 20px; }}
+li {{ margin: 4px 0; }}
+li.sub-item {{ margin-left: 16px; color: var(--muted); }}
+code {{ background: var(--surface2); border: 1px solid var(--border); border-radius: 5px; padding: 1px 5px; font-size: 0.88em; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }}
+pre {{ overflow-x: auto; background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; padding: 12px; }}
+pre code {{ border: 0; padding: 0; background: none; }}
+.safety-note {{ margin: 0 0 10px; padding: 8px 12px; border-left: 3px solid var(--warn); background: var(--surface2); border-radius: 6px; font-size: 0.88rem; color: var(--muted); }}
+.svg-wrap {{ overflow-x: auto; background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin-bottom: 10px; }}
+.module-svg {{ max-width: 100%; height: auto; display: block; color: var(--muted); }}
+.node-box {{ fill: var(--surface); stroke: var(--accent); stroke-width: 1.4; }}
+.node-text {{ fill: var(--text); font-size: 12px; font-family: ui-monospace, Consolas, monospace; }}
+.edge-line {{ stroke: var(--muted); stroke-width: 1.4; }}
+.edge-label {{ fill: var(--accent); font-size: 11px; font-weight: 600; }}
+.field-answer {{ border-left: 3px solid var(--ok); padding-left: 10px; }}
+.field-warn {{ border-left: 3px solid var(--warn); padding-left: 10px; }}
+.field-evidence {{ border-left: 3px solid var(--accent); padding-left: 10px; }}
+.quiz-head {{ display: flex; justify-content: space-between; align-items: center; gap: 10px; }}
+.btn-row {{ display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }}
+.btn-reveal {{ border-color: var(--ok); color: var(--ok); }}
+.btn-done.reviewed {{ background: var(--ok); color: #0b1220; border-color: var(--ok); font-weight: 600; }}
+.reveal-box {{ margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: var(--surface2); border: 1px solid var(--border); }}
+.progress-bar {{ height: 8px; border-radius: 999px; background: var(--surface2); border: 1px solid var(--border); overflow: hidden; margin-bottom: 14px; }}
+.progress-fill {{ height: 100%; width: 0%; background: var(--ok); transition: width 0.2s ease; }}
+.hidden {{ display: none !important; }}
+footer {{ margin-top: 32px; font-size: 0.82rem; color: var(--muted); text-align: center; }}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>{html.escape(title, quote=True)}</h1>
+      <div class="meta-row">
+        <span class="pill">commit {html.escape(head_short, quote=True)}</span>
+        <span class="pill">scope: {html.escape(scope_label, quote=True)}</span>
+        <span class="pill {v_badge_cls}">{html.escape(v_badge_text, quote=True)}</span>
+        {f'<span class="pill">{html.escape(analyzed_at, quote=True)}</span>' if analyzed_at else ''}
+      </div>
+    </div>
+    <button type="button" id="theme-toggle">Light / Dark</button>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button type="button" class="tab active" data-tab="overview">Overview &amp; How It Runs</button>
+    <button type="button" class="tab" data-tab="decisions">Decisions Q&amp;A ({total_decisions})</button>
+    <button type="button" class="tab" data-tab="interview">Interactive Interview ({total_decisions})</button>
+  </nav>
+
+  <main id="panel-overview" class="panel">
+    {mermaid_html}
+    {"".join(sections_html) or '<section class="card"><p>No overview sections found in map.md.</p></section>'}
+  </main>
+
+  <main id="panel-decisions" class="panel hidden">
+    <div class="toolbar">
+      <span>Depth:</span>
+      <button type="button" class="lvl-btn" data-lvl="1">Level 1 · Beginner</button>
+      <button type="button" class="lvl-btn" data-lvl="2">Level 2 · Basic</button>
+      <button type="button" class="lvl-btn active" data-lvl="3">Level 3 · In-depth</button>
+      <button type="button" class="lvl-btn" data-lvl="4">Level 4 · Expert</button>
+      <input type="search" id="search-box" placeholder="Filter decisions, symbols, files...">
+    </div>
+    {"".join(qa_cards) or '<section class="card"><p>No decisions (D1-DN) found in map.md.</p></section>'}
+  </main>
+
+  <main id="panel-interview" class="panel hidden">
+    <div class="toolbar">
+      <span id="progress-text">Reviewed: 0 / {total_decisions}</span>
+    </div>
+    <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
+    {"".join(quiz_cards) or '<section class="card"><p>No interview questions available in map.md.</p></section>'}
+  </main>
+
+  <footer>Generated offline by giterview (read-only, zero external assets). All repository content is HTML-escaped.</footer>
+</div>
+<script>
+(function() {{
+  var root = document.documentElement;
+  document.getElementById("theme-toggle").addEventListener("click", function() {{
+    root.setAttribute("data-theme", root.getAttribute("data-theme") === "dark" ? "light" : "dark");
+  }});
+  document.querySelectorAll(".tab").forEach(function(btn) {{
+    btn.addEventListener("click", function() {{
+      document.querySelectorAll(".tab").forEach(function(b) {{ b.classList.remove("active"); }});
+      btn.classList.add("active");
+      var target = btn.getAttribute("data-tab");
+      document.querySelectorAll(".panel").forEach(function(p) {{
+        p.classList.toggle("hidden", p.id !== "panel-" + target);
+      }});
+    }});
+  }});
+  function applyLevel(lvl) {{
+    document.querySelectorAll(".lvl-btn").forEach(function(b) {{
+      b.classList.toggle("active", Number(b.getAttribute("data-lvl")) === lvl);
+    }});
+    document.querySelectorAll("#panel-decisions .field").forEach(function(el) {{
+      var minLvl = Number(el.getAttribute("data-min-level") || "1");
+      el.classList.toggle("hidden", lvl < minLvl);
+    }});
+  }}
+  document.querySelectorAll(".lvl-btn").forEach(function(b) {{
+    b.addEventListener("click", function() {{ applyLevel(Number(b.getAttribute("data-lvl"))); }});
+  }});
+  applyLevel(3);
+  var search = document.getElementById("search-box");
+  if (search) {{
+    search.addEventListener("input", function() {{
+      var q = search.value.trim().toLowerCase();
+      document.querySelectorAll(".decision-card").forEach(function(card) {{
+        var blob = card.getAttribute("data-search") || "";
+        card.classList.toggle("hidden", Boolean(q) && blob.indexOf(q) === -1);
+      }});
+    }});
+  }}
+  document.querySelectorAll(".quiz-card [data-toggle]").forEach(function(btn) {{
+    btn.addEventListener("click", function() {{
+      var card = btn.closest(".quiz-card");
+      var box = card.querySelector('[data-box="' + btn.getAttribute("data-toggle") + '"]');
+      if (box) box.classList.toggle("hidden");
+    }});
+  }});
+  var total = {total_decisions};
+  var done = new Set();
+  document.querySelectorAll(".btn-done").forEach(function(btn) {{
+    btn.addEventListener("click", function() {{
+      var id = btn.getAttribute("data-done");
+      if (done.has(id)) {{ done.delete(id); btn.classList.remove("reviewed"); btn.textContent = "Mark Reviewed"; }}
+      else {{ done.add(id); btn.classList.add("reviewed"); btn.textContent = "Reviewed ✓"; }}
+      document.getElementById("progress-text").textContent = "Reviewed: " + done.size + " / " + total;
+      var pct = total > 0 ? Math.round((done.size / total) * 100) : 0;
+      document.getElementById("progress-fill").style.width = pct + "%";
+    }});
+  }});
+}})();
+</script>
+</body>
+</html>
+"""
+
+
+def _atomic_write_text(dest: pathlib.Path, content: str) -> None:
+    """Write UTF-8 text via a same-directory temporary file and atomic os.replace()."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{dest.name}.", suffix=".tmp", dir=str(dest.parent))
+    tmp_path = pathlib.Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(content)
+            fh.flush()
+        for attempt in range(5):
+            try:
+                os.replace(tmp_path, dest)
+                return
+            except PermissionError:
+                if os.name == "nt" and attempt < 4:
+                    time.sleep(0.05 * (attempt + 1))
+                    continue
+                raise
+    except Exception:
+        try:
+            tmp_path.unlink()
+        except OSError:
+            pass
+        raise
+
+
+def export_html(
+    target: str,
+    map_file: Optional[str] = None,
+    scope: Optional[str] = None,
+    output: Optional[str] = None,
+    clone_dir: Optional[str] = None,
+    allow_unverified: bool = False,
+) -> Dict[str, Any]:
+    """Deterministically export a verified `.giterview/map.md` to a standalone offline HTML tour.
+
+    When citation verification fails and ``allow_unverified`` is False, refuses to write or overwrite
+    any output file so a previously exported last-good HTML tour is preserved intact.
+    """
+    verified = verify_map(target, map_file=map_file, scope=scope, clone_dir=clone_dir)
+    meta = verified["meta"]
+    repo_root = pathlib.Path(meta["repo_root"])
+    slug = normalize_scope(scope)
+    map_path = pathlib.Path(map_file).expanduser() if map_file else (repo_root / ".giterview" / map_file_name(slug))
+    if not map_path.is_absolute():
+        map_path = pathlib.Path.cwd() / map_path
+    text = read_text_safely(map_path, max_bytes=MAP_MAX_BYTES, repo_root=None if map_file else repo_root)
+    if text is None:
+        raise RuntimeError(f"map file not found or unreadable: {map_path}")
+
+    parsed = parse_map_for_html(text)
+    v_result = verified["verification"]
+    is_stdout = output == "-"
+    out_path: Optional[pathlib.Path] = None
+    if not is_stdout:
+        if output:
+            out_path = pathlib.Path(output).expanduser()
+            if not out_path.is_absolute():
+                out_path = pathlib.Path.cwd() / out_path
+            if _is_link(out_path):
+                raise RuntimeError(f"refusing to write through symlink/junction: {out_path}")
+        else:
+            is_git, _ = check_git_repo(repo_root)
+            cache_dir = repo_root / ".giterview"
+            out_path = cache_dir / tour_html_file_name(slug)
+            unsafe = _cache_unsafe_reason(repo_root, cache_dir, (out_path,), is_git)
+            if unsafe:
+                raise RuntimeError(f"cannot write HTML tour under .giterview/: {unsafe} (pass --output <path> or -)")
+
+    if not v_result["ok"] and not allow_unverified:
+        return {
+            "schema_version": 1,
+            "meta": meta,
+            "export": {
+                "ok": False,
+                "written": False,
+                "output_path": "-" if is_stdout else sanitize_path(out_path.as_posix(), 1024),  # type: ignore[union-attr]
+                "bytes_written": 0,
+                "decisions": len(parsed["decisions"]),
+                "has_diagram": bool(parsed["mermaid"]),
+                "verification": verification_digest(v_result),
+                "refused_reason": (
+                    f"map failed citation verification ({v_result['errors']} error(s)); "
+                    "existing output preserved (fix citations or pass --allow-unverified)"
+                ),
+            },
+            "html": None,
+        }
+
+    html_content = render_tour_html(text, v_result, meta["repo_name"])
+    if not is_stdout:
+        assert out_path is not None
+        _atomic_write_text(out_path, html_content)
+
+    return {
+        "schema_version": 1,
+        "meta": meta,
+        "export": {
+            "ok": True,
+            "written": not is_stdout,
+            "output_path": "-" if is_stdout else sanitize_path(out_path.as_posix(), 1024),  # type: ignore[union-attr]
+            "bytes_written": len(html_content.encode("utf-8")),
+            "decisions": len(parsed["decisions"]),
+            "has_diagram": bool(parsed["mermaid"]),
+            "verification": verification_digest(v_result),
+        },
+        "html": html_content if is_stdout else None,
+    }
+
+
 def _non_negative_int(value: str) -> int:
     num = int(value)
     if num < 0:
@@ -5338,7 +6038,26 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
         "--map-file",
         metavar="PATH",
         default=None,
-        help="Map file for --verify-map instead of the cached .giterview map.",
+        help="Map file for --verify-map or --export-html instead of the cached .giterview map.",
+    )
+    actions.add_argument(
+        "--export-html",
+        action="store_true",
+        help=(
+            "Deterministically render the cached map (.giterview/map.md or --scope / --map-file) into "
+            "a self-contained offline interactive HTML tour (.giterview/tour.html by default)."
+        ),
+    )
+    parser.add_argument(
+        "--output",
+        metavar="PATH",
+        default=None,
+        help="Output path for --export-html (use '-' to print HTML to stdout).",
+    )
+    parser.add_argument(
+        "--allow-unverified",
+        action="store_true",
+        help="Allow --export-html to write output even when --verify-map reports citation errors.",
     )
     actions.add_argument(
         "--show-commit",
@@ -5361,8 +6080,12 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
         ),
     )
     args = parser.parse_args(argv)
-    if args.map_file is not None and not args.verify_map:
-        parser.error("--map-file requires --verify-map")
+    if args.map_file is not None and not (args.verify_map or args.export_html):
+        parser.error("--map-file requires --verify-map or --export-html")
+    if args.output is not None and not args.export_html:
+        parser.error("--output requires --export-html")
+    if args.allow_unverified and not args.export_html:
+        parser.error("--allow-unverified requires --export-html")
     if args.diff is not None and (args.check_cache_only or args.scope):
         parser.error("--diff cannot be combined with --check-cache-only or --scope")
     return args
@@ -5385,6 +6108,40 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         else:
             print(render_verification_markdown(verified, args.max_chars))
         return 0 if verified["verification"]["ok"] else 3
+    if args.export_html:
+        try:
+            exported = export_html(
+                args.target,
+                map_file=args.map_file,
+                scope=args.scope,
+                output=args.output,
+                clone_dir=args.clone_dir,
+                allow_unverified=args.allow_unverified,
+            )
+        except Exception as exc:
+            print(f"giterview analyze_repo error: {redact_secrets(str(exc))}", file=sys.stderr)
+            return 1
+        ex = exported["export"]
+        if not ex["ok"]:
+            if args.format == "json":
+                out_payload = {k: v for k, v in exported.items() if k != "html"}
+                print(json.dumps(out_payload, ensure_ascii=False, indent=2))
+            else:
+                print(f"giterview export refused: {ex['refused_reason']}", file=sys.stderr)
+            return 3
+        if exported["html"] is not None:
+            print(exported["html"])
+            return 0
+        if args.format == "json":
+            out_payload = {k: v for k, v in exported.items() if k != "html"}
+            print(json.dumps(out_payload, ensure_ascii=False, indent=2))
+        else:
+            status = "PASS" if ex["verification"]["ok"] else "FAIL"
+            print(
+                f"Exported offline HTML tour: {ex['output_path']} "
+                f"({ex['bytes_written']} bytes, {ex['decisions']} decision(s), verification: {status})"
+            )
+        return 0
     if args.show_commit is not None:
         try:
             result = show_commit(args.target, args.show_commit, clone_dir=args.clone_dir)

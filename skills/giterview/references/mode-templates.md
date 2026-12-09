@@ -32,6 +32,19 @@ How would you like to run **giterview**? (Reply **"default"** to start with all 
    - Focus on a specific subsystem/topic (cached in its own map), **Recent Changes (`--diff` / `--diff main..HEAD`)**, or `--refresh` to rebuild cache
 ```
 
+### 0-B. Multilingual Routing Keywords (8 Languages)
+
+- **Recommended label**: `(Recommended)` · `(추천)` · `(おすすめ)` · `(推荐)` · `(Recomendado)` · `(Empfohlen)` · `(Recommandé)`
+- **Help**: `help`, `usage`, `commands`, `사용법`, `명령어`, `도움말`, `使い方`, `コマンド`, `ヘルプ`, `用法`, `命令`, `帮助`, `ayuda`, `ajuda`, `hilfe`, `aide`
+- **Overview**: `overview`, `summary`, `brief`, `guide`, `concepts`, `structure`, `요약`, `개요`, `구조`, `개념`, `핵심정리`, `입문`, `概要`, `要約`, `まとめ`, `構造`, `概览`, `总结`, `摘要`, `结构`, `resumen`, `resumo`, `überblick`, `zusammenfassung`, `résumé`, `synthèse`
+- **Interview**: `interview`, `interactive`, `quiz`, `practice`, `drill`, `면접`, `인터뷰`, `퀴즈`, `연습`, `面接`, `インタビュー`, `クイズ`, `練習`, `面试`, `互动`, `测验`, `练习`, `entrevista`, `vorstellungsgespräch`, `entretien`
+- **Refresh**: `--refresh`, `재분석`, `새로고침`, `再分析`, `リフレッシュ`, `重新分析`, `刷新`, `reanalizar`, `aktualisieren`, `réanalyser`
+- **Levels**:
+  - Level 1: `level 1`, `L1`, `beginner`, `easy`, `ELI5`, `vibe coding`, `입문`, `초보`, `쉽게`, `바이브코딩`, `入門`, `初心者`, `やさしく`, `入门`, `新手`, `通俗`, `principiante`, `iniciante`, `Einsteiger`, `débutant`
+  - Level 2: `level 2`, `L2`, `basic`, `기본`, `基本`, `基础`, `básico`, `Grundlagen`
+  - Level 3: `level 3`, `L3`, `in-depth`, `advanced`, `심화`, `応用`, `深入`, `avanzado`, `avançado`, `Vertiefung`, `avancé`
+  - Level 4: `level 4`, `L4`, `expert`, `senior`, `system design`, `전문가`, `시니어`, `専門家`, `专家`, `experto`, `especialista`, `Experte`
+
 ---
 
 ## 1. Map Format (`map.md` or `map.<topic>.md`)
@@ -300,7 +313,8 @@ When analyzing uncommitted edits or a branch/PR range (`--diff` / `--diff main..
 - **Scope**: <full-repo|topic|diff:WORKTREE|diff:main..HEAD>
 - **Focus**: <architecture|defense|security-ops>
 - **Decisions Covered**: D1, D2, D3, ...
-- **Missed Constraints / Blind Spots**: <D2: concurrency/lock edge case; or "None">
+- **Mastered** *(answered without hint/choices and key constraints addressed)*: <D1, D3; or "None">
+- **Needs Review** *(used hint/choices, missed constraints, or skipped)*: <D2: concurrency/lock edge case; or "None">
 - **Summary / Feedback**:
   - *(Overview mode)* Delivered architecture overview, module flow, and N core concepts (Level 1: the "How It Runs" tour).
   - *(QA mode)* Delivered N architectural Q&As; follow-up questions asked on D#.
