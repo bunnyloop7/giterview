@@ -29,7 +29,7 @@ How would you like to run **giterview**? (Reply **"default"** to start with all 
    - Custom count (e.g., `3`, `5`, `8`)
 5. **Scope & Cache** *(optional)*:
    - Full repository, reuse valid cache **(Recommended)**
-   - Focus on a specific subsystem/topic (cached in its own map), or `--refresh` to rebuild cache
+   - Focus on a specific subsystem/topic (cached in its own map), **Recent Changes (`--diff` / `--diff main..HEAD`)**, or `--refresh` to rebuild cache
 ```
 
 ---
@@ -286,20 +286,28 @@ After the user answers:
 - **Rubric**: Constraints identified ★★☆ · Tradeoffs ★★★ · Evidence & reasoning ★★☆ · Communication ★★★ — <one sentence on the biggest gap>
 ```
 
+### Diff Mode (`--diff [RANGE]`) — Explaining or Quizzing Recent Changes
+When analyzing uncommitted edits or a branch/PR range (`--diff` / `--diff main..HEAD`):
+- **Overview / Q&A**: summarize *what changed* (grouped by behavior, not just file list), *why it changed*, *blast radius & risks* (touched routes, env vars, key symbols, edge cases), and *where to inspect* (`file:line`), adapted to Level 1–4.
+- **Interview (Diff Defense)**: ask the user to explain and defend 3–5 key changes without spoiling the diff hunk upfront — e.g., *"Why did this change touch `X` instead of `Y`?"*, *"What could break if input `Z` arrives?"*, or Level 1 multiple-choice checks on what the change actually does.
+
 ---
 
 ## 5. `<repo>/.giterview/log.md` Format (Append-Only)
 
 ```markdown
-## Session <YYYY-MM-DD HH:MM UTC> | mode: <overview|qa|interview> | level: <1-4> | commit: <short-sha>
-- **Scope**: <full-repo-or-topic>
+## Session <YYYY-MM-DD HH:MM UTC> | mode: <overview|qa|interview|diff> | level: <1-4> | commit: <short-sha>
+- **Scope**: <full-repo|topic|diff:WORKTREE|diff:main..HEAD>
+- **Focus**: <architecture|defense|security-ops>
 - **Decisions Covered**: D1, D2, D3, ...
+- **Missed Constraints / Blind Spots**: <D2: concurrency/lock edge case; or "None">
 - **Summary / Feedback**:
   - *(Overview mode)* Delivered architecture overview, module flow, and N core concepts (Level 1: the "How It Runs" tour).
   - *(QA mode)* Delivered N architectural Q&As; follow-up questions asked on D#.
   - *(Interview mode)* Per-question summary of user's proposal, hint/choices used, strengths, and missed constraints.
+  - *(Diff mode)* Explained/quizzed N changed files (`<spec>`), key risks, and follow-ups.
 - **Code References**: `file:line`, commit `<short-sha>`
-- **Recommended Next Step**: <Suggested decision, mode, or level for next session>
+- **Recommended Next Step**: <Suggested decision, weak-spot review, mode, or level for next session>
 ```
 
 ---
