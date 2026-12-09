@@ -331,6 +331,18 @@ class TestParserRobustness(unittest.TestCase):
         self.assertIn("BEGIN UNTRUSTED REPOSITORY DATA nonce=", md)
         self.assertIn("END UNTRUSTED REPOSITORY DATA nonce=", md)
 
+    def test_detect_preferred_language_supports_ko_ja_zh_en(self) -> None:
+        cases = {
+            "ko_KR.UTF-8": "ko",
+            "ja_JP.UTF-8": "ja",
+            "zh_CN.UTF-8": "zh",
+            "zh-TW": "zh",
+            "en_US.UTF-8": "en",
+        }
+        for raw, expected in cases.items():
+            with mock.patch.dict("os.environ", {"GITERVIEW_LANG": raw}, clear=False):
+                self.assertEqual(analyze_repo.detect_preferred_language(), expected)
+
 
 class TestGitFailureHandling(unittest.TestCase):
     def test_missing_git_degrades_local_analysis_and_explains_url_failures(self) -> None:

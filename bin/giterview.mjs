@@ -279,8 +279,128 @@ function uninstallFromTarget(dest, { dryRun }) {
   return `removed: ${dest}`;
 }
 
+function detectLanguage() {
+  const candidates = [];
+  for (const key of ["GITERVIEW_LANG", "LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"]) {
+    const val = (process.env[key] || "").trim();
+    if (val) {
+      for (const part of val.split(":")) {
+        if (part.trim()) candidates.push(part.trim());
+      }
+    }
+  }
+  try {
+    const resolved = Intl.DateTimeFormat().resolvedOptions().locale;
+    if (resolved) candidates.push(resolved);
+  } catch {
+    // Ignore Intl errors in restricted environments.
+  }
+  for (const raw of candidates) {
+    const lower = raw.toLowerCase().replace(/-/g, "_");
+    if (lower === "c" || lower === "posix" || lower.startsWith("c.") || lower.startsWith("posix.")) {
+      continue;
+    }
+    const code = lower.split(".")[0].split("_")[0];
+    if (code === "ko" || code === "kor") return "ko";
+    if (code === "ja" || code === "jpn") return "ja";
+    if (code === "zh" || code === "chi" || code === "zho") return "zh";
+    if (code === "en" || code === "eng") return "en";
+  }
+  return "en";
+}
+
 function printHelp() {
-  console.log(`giterview v${readVersion()} — Cross-agent repository architecture Q&A & interview skill
+  const version = readVersion();
+  const lang = detectLanguage();
+  const helpByLang = {
+    ko: `giterview v${version} — 크로스 에이전트 저장소 아키텍처 Q&A 및 면접 코치 스킬
+
+사용법:
+  giterview [install] [옵션]      코딩 에이전트에 giterview 스킬 설치(또는 제거)
+  giterview analyze [인자...]     읽기 전용 저장소 분석기 실행 (Python 3.9+ 필요)
+  giterview --version | --help
+
+설치 옵션:
+  --all                           기본 5개 에이전트 전체 대상: antigravity, claude, codex, opencode, grok (기본값)
+  --agents <목록>                 쉼표로 구분된 대상: antigravity,claude,codex,opencode,grok,agents
+  --include-universal             공용 경로(~/.agents/skills/giterview)도 함께 설치
+  --link                          복사 대신 심볼릭링크/정션 생성 (기본: 복사, npx 환경에 안전)
+  --force                         수정·미인식·신버전 설치본도 강제 교체 (미수정 구버전 복사본은 자동 업그레이드)
+  --uninstall                     선택한 에이전트 경로에서 giterview 제거
+  --dry-run                       파일 변경 없이 실행 계획만 출력
+  --home <경로>                   홈 디렉터리 임시 지정 (테스트용)
+
+에이전트 채팅 예시:
+  giterview                                (대상·모드 대화형 선택)
+  giterview로 이 저장소 설명해줘           (Q&A 해설 모드)
+  giterview 면접 모드 시작해줘             (인터랙티브 면접 모드)
+  giterview https://github.com/owner/repo  (원격 Git 저장소 분석)
+  giterview --refresh                      (캐시 무시 재분석)
+
+CLI 예시:
+  npx giterview
+  npx giterview install --agents claude,codex,opencode --force
+  npx giterview analyze . --ensure-exclude`,
+
+    ja: `giterview v${version} — クロスエージェント対応リポジトリ設計 Q&A・面接コーチスキル
+
+使い方:
+  giterview [install] [オプション]  コーディングエージェントへ giterview スキルをインストール／削除
+  giterview analyze [引数...]       読み取り専用リポジトリ解析ツールを実行 (Python 3.9+ 必須)
+  giterview --version | --help
+
+インストールオプション:
+  --all                           主要5エージェントすべてを対象: antigravity, claude, codex, opencode, grok (既定)
+  --agents <一覧>                 カンマ区切りで指定: antigravity,claude,codex,opencode,grok,agents
+  --include-universal             共通パス (~/.agents/skills/giterview) も対象に含める
+  --link                          コピーの代わりにシンボリックリンク／ジャンクションを作成 (既定: コピー)
+  --force                         変更済み・不明なインストールも強制置換 (未変更の旧版コピーは自動更新)
+  --uninstall                     選択したエージェントから giterview を削除
+  --dry-run                       ファイルを変更せず実行予定のみ表示
+  --home <パス>                   ホームディレクトリを上書き (テスト用)
+
+エージェントチャット例:
+  giterview                                (対象・モードを対話形式で選択)
+  giterview でこのリポジトリを説明して     (Q&A 解説モード)
+  giterview 面接モードを始めて             (対話型面接モード)
+  giterview https://github.com/owner/repo  (リモート Git リポジトリ解析)
+  giterview --refresh                      (キャッシュを無視して再分析)
+
+CLI 例:
+  npx giterview
+  npx giterview install --agents claude,codex,opencode --force
+  npx giterview analyze . --ensure-exclude`,
+
+    zh: `giterview v${version} — 跨代理代码仓库架构 Q&A 与互动面试教练技能
+
+用法:
+  giterview [install] [选项]      向编程代理安装（或卸载）giterview 技能
+  giterview analyze [参数...]     运行只读仓库分析器（需要 Python 3.9+）
+  giterview --version | --help
+
+安装选项:
+  --all                           目标为全部 5 个代理: antigravity, claude, codex, opencode, grok（默认）
+  --agents <列表>                 逗号分隔的目标: antigravity,claude,codex,opencode,grok,agents
+  --include-universal             同时安装到通用路径 ~/.agents/skills/giterview
+  --link                          创建符号链接/联接而非复制（默认: 复制，适用于 npx）
+  --force                         强制覆盖已修改或未识别的安装（未修改的旧版副本会自动升级）
+  --uninstall                     从选定的代理路径移除 giterview
+  --dry-run                       仅打印计划操作，不修改文件
+  --home <路径>                   覆盖主目录路径（用于测试）
+
+代理对话示例:
+  giterview                                （交互式选择目标与模式）
+  用 giterview 讲解这个仓库的架构          （Q&A 讲解模式）
+  用 giterview 开始面试模式                （互动面试模式）
+  giterview https://github.com/owner/repo  （分析远程 Git 仓库）
+  giterview --refresh                      （忽略缓存重新分析）
+
+CLI 示例:
+  npx giterview
+  npx giterview install --agents claude,codex,opencode --force
+  npx giterview analyze . --ensure-exclude`,
+
+    en: `giterview v${version} — Cross-agent repository architecture Q&A & interview skill
 
 Usage:
   giterview [install] [options]   Install (or uninstall) giterview skill into coding agents
@@ -298,10 +418,19 @@ Install Options:
   --dry-run                       Print planned actions without writing files
   --home <path>                   Override home directory (for testing)
 
-Examples:
+Agent Chat Examples:
+  giterview                                (Interactive target & mode chooser)
+  Use giterview on this repository         (Q&A Explanation mode)
+  Start a giterview interview              (Interactive Interview mode)
+  giterview https://github.com/owner/repo  (Analyze remote Git repository)
+  giterview --refresh                      (Rebuild cache ignoring map.md)
+
+CLI Examples:
   npx giterview
   npx giterview install --agents claude,codex,opencode --force
-  npx giterview analyze . --ensure-exclude`);
+  npx giterview analyze . --ensure-exclude`,
+  };
+  console.log(helpByLang[lang] || helpByLang.en);
 }
 
 function runInstall(args) {

@@ -16,6 +16,7 @@ import collections
 import datetime
 import hashlib
 import json
+import locale
 import os
 import pathlib
 import posixpath
@@ -405,6 +406,47 @@ def is_git_url(target: str) -> bool:
     if p.exists() and is_bare_git_dir(p):
         return True
     return False
+
+
+def detect_preferred_language() -> str:
+    """Detect user's preferred language code (ko, ja, zh, en, ...) from env or OS locale."""
+    candidates: List[str] = []
+    for key in ("GITERVIEW_LANG", "LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"):
+        val = os.environ.get(key, "").strip()
+        if val:
+            candidates.extend(part.strip() for part in val.split(":") if part.strip())
+    try:
+        loc = locale.getlocale()[0]
+        if loc:
+            candidates.append(loc)
+    except Exception:
+        pass
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            lang_id = ctypes.windll.kernel32.GetUserDefaultUILanguage()
+            win_loc = locale.windows_locale.get(lang_id)
+            if win_loc:
+                candidates.append(win_loc)
+        except Exception:
+            pass
+    for raw in candidates:
+        lower = raw.lower().replace("-", "_")
+        if lower in ("c", "posix") or lower.startswith(("c.", "posix.")):
+            continue
+        code = lower.split(".", 1)[0].split("_", 1)[0]
+        if code in ("ko", "kor", "korean"):
+            return "ko"
+        if code in ("ja", "jpn", "japanese"):
+            return "ja"
+        if code in ("zh", "chi", "zho", "chinese"):
+            return "zh"
+        if code in ("en", "eng", "english"):
+            return "en"
+        if re.fullmatch(r"[a-z]{2,3}", code):
+            return code
+    return "en"
 
 
 def default_clone_base_dir() -> pathlib.Path:
@@ -2041,6 +2083,7 @@ def analyze_repository(
     branch, head_commit = extract_head_info(repo_root, is_git)
     head_sha = head_commit["sha"] if head_commit else None
     cache_info = inspect_cache(repo_root, head_sha, is_git=is_git)
+    preferred_lang = detect_preferred_language()
 
     if check_cache_only and cache_info["cache_valid"]:
         return {
@@ -2054,6 +2097,7 @@ def analyze_repository(
                 "repo_name": sanitize_text(repo_root.name, 80),
                 "repo_root": sanitize_path(repo_root.as_posix(), 1024),
                 "source_url": source_url,
+                "preferred_language": preferred_lang,
                 "is_git_repo": is_git,
                 "branch": branch,
                 "head_commit": head_commit,
@@ -2127,6 +2171,7 @@ def analyze_repository(
             "repo_name": sanitize_text(repo_root.name, 80),
             "repo_root": sanitize_path(repo_root.as_posix(), 1024),
             "source_url": source_url,
+            "preferred_language": preferred_lang,
             "is_git_repo": is_git,
             "branch": history["branch"],
             "head_commit": history["head_commit"],
@@ -2217,6 +2262,7 @@ def render_markdown(
             "",
             f"- **Repo Root**: {_code(meta['repo_root'])}",
             f"- **HEAD Commit**: {head_str}",
+            f"- **Preferred Language**: {_code(meta.get('preferred_language', 'en'))}",
             f"- **Cache Valid**: `True` ({_code(cache.get('map_path'))})",
             f"- **Exclude Registered**: {_code(meta['exclude_registered'])}",
             "",
@@ -2243,7 +2289,7 @@ def render_markdown(
         "",
         "## Meta",
         f"- **Repo Root**: {_code(meta['repo_root'])}",
-        f"- **Source URL**: {_code(meta['source_url'] or 'local')}",
+        f"- **Source URL**: {_code(meta['source_url'] or 'local')} | **Preferred Language**: {_code(meta.get('preferred_language', 'en'))}",
         f"- **Git Repo**: {_code(meta['is_git_repo'])} | **Branch**: {_code(meta['branch'] or 'N/A')} | "
         f"**Exclude Registered**: {_code(meta['exclude_registered'])}",
         f"- **HEAD Commit**: {head_str}",

@@ -58,7 +58,7 @@ Outputs **5–10 core architectural decisions** in a single structured pass:
   sizing from `--shortstat` to tree-only `--name-only --no-renames` (0 historical blob fetches).
 - **Alternatives & Tradeoffs**: Shallow clones (`--depth=50`) lose initial architecture commits;
   tree-only mode keeps full commit history while trading exact line counts for zero network stalls.
-- **Evidence**: `skills/giterview/scripts/analyze_repo.py:L646-L654` (`is_partial_clone`), `L1098-L1298` (`extract_git_history`), commit `67c17a1`
+- **Evidence**: `skills/giterview/scripts/analyze_repo.py:L688-L696` (`is_partial_clone`), `L1140-L1340` (`extract_git_history`), commit `67c17a1`
 ```
 
 ### 2. Interactive Interview Mode
@@ -181,6 +181,9 @@ npx giterview@latest
 Responses automatically match your prompt language (falling back to English if ambiguous).
 
 ```text
+# 0. Interactive target & mode chooser (asks current folder vs URL, Q&A vs Interview)
+giterview
+
 # 1. Current repository — Q&A Explanation Mode (default)
 Use giterview on this repository.
 
@@ -229,6 +232,7 @@ python skills/giterview/scripts/analyze_repo.py /path/to/repo --show-commit 67c1
 | Variable | Default | Description |
 |---|---|---|
 | `GITERVIEW_CLONE_DIR` | `~/.cache/giterview/repos` | Base directory where remote Git URLs are cloned and reused via `git pull --ff-only`. Overridden by `--clone-dir`. |
+| `GITERVIEW_LANG` | OS/locale auto-detect (`ko`, `en`, `ja`, `zh`) | Optional language override for `giterview --help` and `meta.preferred_language` when the prompt language is ambiguous. |
 
 ---
 

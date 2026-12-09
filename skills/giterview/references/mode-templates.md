@@ -4,6 +4,29 @@ Use these formats for `<repo>/.giterview/map.md`, `<repo>/.giterview/log.md`, an
 
 ---
 
+## 0. Bare Invocation Setup Prompt (`giterview` / `/giterview` alone)
+
+When invoked with no target or mode, respond concisely in the user's language (localize `(Recommended)` to `(추천)`, `(おすすめ)`, `(推荐)`, etc.) without scanning yet:
+
+```markdown
+How would you like to run **giterview**? (Reply **"default"** to start with all recommended options, or pick what you'd like to change.)
+
+1. **Target**:
+   - Current project folder (`.`) **(Recommended)**
+   - Another local path or Git URL (paste e.g. `https://github.com/owner/repo`)
+2. **Mode**:
+   - **Q&A Explanation** **(Recommended)** — core architectural decisions in one structured pass
+   - **Interactive Interview** — 1 question at a time with progressive constraints (`hint` / `choices` supported)
+3. **Number of Decisions / Questions**:
+   - Default (Q&A: 5–10 / Interview: 3–5) **(Recommended)**
+   - Custom count (e.g., `3`, `5`, `8`)
+4. **Scope & Cache** *(optional)*:
+   - Full repository, reuse valid cache **(Recommended)**
+   - Focus on a specific subsystem/topic, or `--refresh` to rebuild cache
+```
+
+---
+
 ## 1. `<repo>/.giterview/map.md` Format
 
 ```markdown

@@ -32,15 +32,24 @@ Help the user understand and articulate *why* a repository is designed the way i
 
 ## 2. Language & Mode Routing
 
-- **Output Language**: Match the language of the user's request (including `map.md` and `log.md` prose). Fall back to **English** if ambiguous.
+- **Output Language (Auto-Detected)**:
+  - Match the language of the user's prompt first (including `map.md`, `log.md`, Q&A, interview turns, and help replies).
+  - If the prompt is language-neutral (e.g., just `giterview` or a Git URL), follow the user's OS/environment locale (also reported as `Preferred Language` / `meta.preferred_language` by `analyze_repo.py` — e.g., `ko`, `ja`, `zh`, `en`). Fall back to **English** if still undetermined.
 - **Target Resolution**:
   - No target given → current working directory (`.`).
   - Local path → analyze that directory.
   - Git URL (`https://`, `http://`, `ssh://`, `git@`, etc.) → pass directly to `analyze_repo.py`, which performs `git clone --filter=blob:none` (or `git pull --ff-only` if already cloned) under `$GITERVIEW_CLONE_DIR` (default `~/.cache/giterview/repos`).
 - **Mode Selection**:
-  - **Default (unspecified)** → **Q&A Explanation Mode**.
-  - **Interactive Interview Mode** → when the user asks for `interview`, `interactive`, `quiz`, `practice`, `drill`, `면접`, `인터뷰`, or similar.
-  - **Refresh** → if the user asks to refresh/re-analyze (`--refresh`, `재분석`), bypass existing `map.md` and rebuild it.
+  - **Bare Invocation (Interactive Setup)** → when the user invokes only `giterview` or `/giterview` (or `$giterview`) with no target, mode, or specific request: **Do NOT start scanning yet.** Ask a brief, friendly setup prompt in the user's language (see [mode-templates.md](./references/mode-templates.md)), marking every default option with `(Recommended)` (localized: `(추천)`, `(おすすめ)`, `(推荐)`):
+    1. **Target**: Current project folder `.` `(Recommended)` — or a local path / Git URL to paste.
+    2. **Mode**: **Q&A Explanation** `(Recommended)` or **Interactive Interview**.
+    3. **Count**: Default (Q&A: 5–10 / Interview: 3–5) `(Recommended)` — or a custom number of decisions/questions.
+    4. **Scope & Cache (optional)**: Whole repository + reuse valid cache `(Recommended)` — or a specific subsystem/topic focus, or `--refresh` to rebuild cache.
+    Let the user reply with just "default/recommended" or only the items they want to change. Once the user specifies a target, mode, or explicit request directly (e.g., `"giterview interview"`, `"explain this repo with giterview"`, `"giterview https://github.com/..."`), skip this prompt and proceed immediately.
+  - **Help / Usage Mode** → when the user asks how to use giterview or lists commands (`help`, `usage`, `commands`, `사용법`, `명령어`, `도움말`, `使い方`, `コマンド`, `ヘルプ`, `用法`, `命令`, `帮助`). **Do NOT run `analyze_repo.py` or scan the repository**; concisely summarize the modes (Q&A, Interview, Remote Git URL, `--refresh`, topic focus), in-interview controls (hint / choices), and CLI (`npx giterview --help`) in the user's language.
+  - **Default (unspecified mode, but request/target is given)** → **Q&A Explanation Mode**.
+  - **Interactive Interview Mode** → when the user asks for `interview`, `interactive`, `quiz`, `practice`, `drill`, `면접`, `인터뷰`, `퀴즈`, `연습`, `面接`, `インタビュー`, `クイズ`, `練習`, `面试`, `互动`, `测验`, `练习`, or similar.
+  - **Refresh** → if the user asks to refresh/re-analyze (`--refresh`, `재분석`, `새로고침`, `再分析`, `リフレッシュ`, `重新分析`, `刷新`), bypass existing `map.md` and rebuild it.
 
 ## 3. Shared Analysis & Cache Workflow (Token-Efficient)
 

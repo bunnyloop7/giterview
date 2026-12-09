@@ -295,6 +295,28 @@ class TestInstallUpgrades(unittest.TestCase):
         self.assertNotEqual(res.returncode, 0, "analyze -v must pass through to analyzer, not print CLI version")
         self.assertIn("unrecognized arguments: -v", res.stderr)
 
+    @unittest.skipIf(NODE is None, "node not installed")
+    def test_node_cli_help_localizes_for_ko_ja_zh_en(self) -> None:
+        assert NODE is not None
+        expectations = {
+            "ko": "사용법:",
+            "ja": "使い方:",
+            "zh": "用法:",
+            "en": "Usage:",
+        }
+        for lang, marker in expectations.items():
+            env = os.environ.copy()
+            env["GITERVIEW_LANG"] = lang
+            res = subprocess.run(
+                [NODE, NODE_CLI, "--help"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                env=env,
+                check=True,
+            )
+            self.assertIn(marker, res.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
