@@ -29,6 +29,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -5820,14 +5821,45 @@ footer {{ margin-top: 32px; font-size: 0.82rem; color: var(--muted); text-align:
 """
 
 
+def _atomic_write_text(dest: pathlib.Path, content: str) -> None:
+    """Write UTF-8 text via a same-directory temporary file and atomic os.replace()."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{dest.name}.", suffix=".tmp", dir=str(dest.parent))
+    tmp_path = pathlib.Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(content)
+            fh.flush()
+        for attempt in range(5):
+            try:
+                os.replace(tmp_path, dest)
+                return
+            except PermissionError:
+                if os.name == "nt" and attempt < 4:
+                    time.sleep(0.05 * (attempt + 1))
+                    continue
+                raise
+    except Exception:
+        try:
+            tmp_path.unlink()
+        except OSError:
+            pass
+        raise
+
+
 def export_html(
     target: str,
     map_file: Optional[str] = None,
     scope: Optional[str] = None,
     output: Optional[str] = None,
     clone_dir: Optional[str] = None,
+    allow_unverified: bool = False,
 ) -> Dict[str, Any]:
-    """Deterministically export a verified `.giterview/map.md` to a standalone offline HTML tour."""
+    """Deterministically export a verified `.giterview/map.md` to a standalone offline HTML tour.
+
+    When citation verification fails and ``allow_unverified`` is False, refuses to write or overwrite
+    any output file so a previously exported last-good HTML tour is preserved intact.
+    """
     verified = verify_map(target, map_file=map_file, scope=scope, clone_dir=clone_dir)
     meta = verified["meta"]
     repo_root = pathlib.Path(meta["repo_root"])
@@ -5839,7 +5871,8 @@ def export_html(
     if text is None:
         raise RuntimeError(f"map file not found or unreadable: {map_path}")
 
-    html_content = render_tour_html(text, verified["verification"], meta["repo_name"])
+    parsed = parse_map_for_html(text)
+    v_result = verified["verification"]
     is_stdout = output == "-"
     out_path: Optional[pathlib.Path] = None
     if not is_stdout:
@@ -5856,20 +5889,43 @@ def export_html(
             unsafe = _cache_unsafe_reason(repo_root, cache_dir, (out_path,), is_git)
             if unsafe:
                 raise RuntimeError(f"cannot write HTML tour under .giterview/: {unsafe} (pass --output <path> or -)")
-            cache_dir.mkdir(parents=True, exist_ok=True)
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_text(html_content, encoding="utf-8", newline="\n")
 
-    parsed = parse_map_for_html(text)
+    if not v_result["ok"] and not allow_unverified:
+        return {
+            "schema_version": 1,
+            "meta": meta,
+            "export": {
+                "ok": False,
+                "written": False,
+                "output_path": "-" if is_stdout else sanitize_path(out_path.as_posix(), 1024),  # type: ignore[union-attr]
+                "bytes_written": 0,
+                "decisions": len(parsed["decisions"]),
+                "has_diagram": bool(parsed["mermaid"]),
+                "verification": verification_digest(v_result),
+                "refused_reason": (
+                    f"map failed citation verification ({v_result['errors']} error(s)); "
+                    "existing output preserved (fix citations or pass --allow-unverified)"
+                ),
+            },
+            "html": None,
+        }
+
+    html_content = render_tour_html(text, v_result, meta["repo_name"])
+    if not is_stdout:
+        assert out_path is not None
+        _atomic_write_text(out_path, html_content)
+
     return {
         "schema_version": 1,
         "meta": meta,
         "export": {
+            "ok": True,
+            "written": not is_stdout,
             "output_path": "-" if is_stdout else sanitize_path(out_path.as_posix(), 1024),  # type: ignore[union-attr]
             "bytes_written": len(html_content.encode("utf-8")),
             "decisions": len(parsed["decisions"]),
             "has_diagram": bool(parsed["mermaid"]),
-            "verification": verification_digest(verified["verification"]),
+            "verification": verification_digest(v_result),
         },
         "html": html_content if is_stdout else None,
     }
@@ -5998,6 +6054,11 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
         default=None,
         help="Output path for --export-html (use '-' to print HTML to stdout).",
     )
+    parser.add_argument(
+        "--allow-unverified",
+        action="store_true",
+        help="Allow --export-html to write output even when --verify-map reports citation errors.",
+    )
     actions.add_argument(
         "--show-commit",
         metavar="SHA",
@@ -6023,6 +6084,8 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
         parser.error("--map-file requires --verify-map or --export-html")
     if args.output is not None and not args.export_html:
         parser.error("--output requires --export-html")
+    if args.allow_unverified and not args.export_html:
+        parser.error("--allow-unverified requires --export-html")
     if args.diff is not None and (args.check_cache_only or args.scope):
         parser.error("--diff cannot be combined with --check-cache-only or --scope")
     return args
@@ -6053,14 +6116,22 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 scope=args.scope,
                 output=args.output,
                 clone_dir=args.clone_dir,
+                allow_unverified=args.allow_unverified,
             )
         except Exception as exc:
             print(f"giterview analyze_repo error: {redact_secrets(str(exc))}", file=sys.stderr)
             return 1
+        ex = exported["export"]
+        if not ex["ok"]:
+            if args.format == "json":
+                out_payload = {k: v for k, v in exported.items() if k != "html"}
+                print(json.dumps(out_payload, ensure_ascii=False, indent=2))
+            else:
+                print(f"giterview export refused: {ex['refused_reason']}", file=sys.stderr)
+            return 3
         if exported["html"] is not None:
             print(exported["html"])
             return 0
-        ex = exported["export"]
         if args.format == "json":
             out_payload = {k: v for k, v in exported.items() if k != "html"}
             print(json.dumps(out_payload, ensure_ascii=False, indent=2))

@@ -153,6 +153,7 @@ class TestExportHtml(unittest.TestCase):
 
         for args in (
             ["--output", "out.html"],
+            ["--allow-unverified"],
             ["--export-html", "--diff"],
             ["--export-html", "--verify-map"],
         ):
@@ -160,6 +161,45 @@ class TestExportHtml(unittest.TestCase):
                 with self.assertRaises(SystemExit) as ctx:
                     analyze_repo.parse_args([str(self.repo), *args])
                 self.assertEqual(ctx.exception.code, 2)
+
+    def test_export_html_preserves_last_good_on_verification_fail_and_allows_override(self) -> None:
+        _write(self.repo, ".giterview/map.md", self._sample_map())
+        code, _, err = self.run_cli("--export-html")
+        self.assertEqual(code, 0, err)
+        tour_path = self.repo / ".giterview" / "tour.html"
+        last_good = tour_path.read_text(encoding="utf-8")
+        self.assertIn("Verified PASS", last_good)
+
+        # Break a citation in map.md; default export must refuse (exit 3) and keep last-good bytes intact.
+        broken = self._sample_map("\n### D2. Broken\n- **Evidence**: `src/does_not_exist.py:L1-L5`\n")
+        _write(self.repo, ".giterview/map.md", broken)
+        code, out, err = self.run_cli("--export-html")
+        self.assertEqual(code, 3)
+        self.assertIn("existing output preserved", err)
+        self.assertEqual(tour_path.read_text(encoding="utf-8"), last_good)
+
+        code, out, err = self.run_cli("--export-html", "--format", "json")
+        self.assertEqual(code, 3, err)
+        payload = json.loads(out)
+        self.assertFalse(payload["export"]["ok"])
+        self.assertFalse(payload["export"]["written"])
+        self.assertEqual(tour_path.read_text(encoding="utf-8"), last_good)
+
+        # Explicit --allow-unverified writes atomically with a FAIL badge and leaves no temp files behind.
+        code, _, err = self.run_cli("--export-html", "--allow-unverified")
+        self.assertEqual(code, 0, err)
+        updated = tour_path.read_text(encoding="utf-8")
+        self.assertIn("Verification FAIL", updated)
+        leftovers = [p.name for p in (self.repo / ".giterview").iterdir() if p.name.endswith(".tmp")]
+        self.assertEqual(leftovers, [])
+
+    def test_skill_md_stays_under_compaction_size_budget(self) -> None:
+        skill_path = REPO_ROOT / "skills" / "giterview" / "SKILL.md"
+        text = skill_path.read_text(encoding="utf-8")
+        # Keep SKILL.md under 20,000 chars so agents that truncate re-attached skills after
+        # context compaction do not lose the interview rules or verification checklist.
+        self.assertLessEqual(len(text), 20000, f"SKILL.md is {len(text)} chars (> 20000)")
+        self.assertIn("mode-templates.md", text)
 
     def test_export_html_refuses_symlink_output(self) -> None:
         _write(self.repo, ".giterview/map.md", self._sample_map())
