@@ -1,6 +1,6 @@
 {
   "name": "giterview",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Cross-agent repository architecture Q&A & interview skill for Antigravity, Claude Code, Codex, OpenCode, and Grok Build.",
   "license": "MIT",
   "type": "module",
