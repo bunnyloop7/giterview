@@ -6,19 +6,29 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   test:
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        python-version: ["3.11", "3.13"]
+        python-version: ["3.11", "3.13", "3.14"]
         include:
-          # Also verify Python 3.10 fallback path (without stdlib tomllib)
+          # Python 3.10 fallback path (without stdlib tomllib)
           - os: macos-latest
             python-version: "3.10"
           - os: windows-latest
             python-version: "3.10"
+          # Oldest supported Python (README promises 3.9+)
+          - os: windows-latest
+            python-version: "3.9"
+          - os: ubuntu-22.04
+            python-version: "3.9"
+          - os: ubuntu-latest
+            python-version: "3.12"
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -33,9 +43,9 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Validate JSON manifests
+      - name: Validate JSON manifests and version sync
         run: |
-          python -c "import json, pathlib; [json.loads(pathlib.Path(p).read_text(encoding='utf-8')) for p in ('package.json', 'plugin.json', '.claude-plugin/plugin.json', '.claude-plugin/marketplace.json')]; print('Manifests valid')"
+          python -c "import json, pathlib; paths = ('package.json', 'plugin.json', '.claude-plugin/plugin.json', '.claude-plugin/marketplace.json'); docs = {p: json.loads(pathlib.Path(p).read_text(encoding='utf-8')) for p in paths}; versions = {p: (d['plugins'][0]['version'] if p.endswith('marketplace.json') else d['version']) for p, d in docs.items()}; assert len(set(versions.values())) == 1, f'Version mismatch: {versions}'; print('Manifests valid, version:', next(iter(versions.values())))"
 
       - name: Run Python unit & integration tests
         run: python -m unittest discover -s tests -v

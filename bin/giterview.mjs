@@ -9,6 +9,7 @@
  *   npx giterview analyze [target] [--format json|markdown] [--ensure-exclude]
  */
 
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -22,6 +23,21 @@ const SKILL_NAME = "giterview";
 const SKILL_SOURCE = path.join(PKG_ROOT, "skills", SKILL_NAME);
 const ANALYZER_PATH = path.join(SKILL_SOURCE, "scripts", "analyze_repo.py");
 const PRIMARY_AGENTS = ["antigravity", "claude", "codex", "opencode", "grok"];
+
+// Copied installs carry this marker (name, version, content digest); scripts/install.py
+// writes and reads the same format, so either installer can upgrade the other's copies.
+const MARKER_NAME = ".giterview-version";
+// Content digests of releases published before install markers existed.
+const LEGACY_RELEASE_DIGESTS = new Map([
+  ["sha256:118beea60e52b50e59332555ec52a04e94a67f2068b47e02d4f707a51fb9080b", "0.1.0"],
+]);
+const NUL = Buffer.from([0]);
+
+if (process.platform === "win32") {
+  // Windows searches the current directory before PATH when a program is started by bare name.
+  // Disable that for everything this process spawns (python is also resolved to an absolute path).
+  process.env.NoDefaultCurrentDirectoryInExePath = "1";
+}
 
 function readVersion() {
   try {
@@ -52,6 +68,45 @@ function lstatSafe(p) {
   }
 }
 
+function statSafe(p) {
+  try {
+    return fs.statSync(p);
+  } catch {
+    return null;
+  }
+}
+
+function isAbsolutePathEntry(entry) {
+  if (process.platform === "win32") {
+    return /^[A-Za-z]:[\\/]/.test(entry) || /^[\\/]{2}[^\\/]/.test(entry);
+  }
+  return entry.startsWith("/");
+}
+
+/**
+ * Resolve an executable from absolute PATH entries only. Never consults the current directory,
+ * which is usually the repository being analyzed (a planted python.exe there must not run).
+ */
+function findExecutable(name) {
+  const fileName = process.platform === "win32" && !name.toLowerCase().endsWith(".exe") ? `${name}.exe` : name;
+  for (const raw of (process.env.PATH || "").split(path.delimiter)) {
+    const entry = raw.trim().replace(/^"(.*)"$/, "$1");
+    if (!entry || !isAbsolutePathEntry(entry)) continue;
+    const candidate = path.join(entry, fileName);
+    const st = statSafe(candidate);
+    if (!st || !st.isFile()) continue;
+    if (process.platform !== "win32") {
+      try {
+        fs.accessSync(candidate, fs.constants.X_OK);
+      } catch {
+        continue;
+      }
+    }
+    return candidate;
+  }
+  return null;
+}
+
 function removeExisting(dest) {
   const st = lstatSafe(dest);
   if (!st) return;
@@ -62,15 +117,128 @@ function removeExisting(dest) {
   fs.rmSync(dest, { recursive: true, force: true });
 }
 
+/** Relative POSIX paths of the regular files in a skill copy (marker, bytecode, and links excluded). */
+function skillFiles(root) {
+  const found = [];
+  const walk = (dir, prefix) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) {
+        if (entry.name !== "__pycache__") walk(path.join(dir, entry.name), rel);
+      } else if (entry.isFile() && !entry.name.endsWith(".pyc") && rel !== MARKER_NAME) {
+        found.push(rel);
+      }
+    }
+  };
+  walk(root, "");
+  return found.sort((a, b) => Buffer.compare(Buffer.from(a, "utf8"), Buffer.from(b, "utf8")));
+}
+
+/** sha256 over each file's path, size, and bytes in UTF-8 path order (same as scripts/install.py). */
+function skillTreeDigest(root) {
+  const hash = crypto.createHash("sha256");
+  for (const rel of skillFiles(root)) {
+    const data = fs.readFileSync(path.join(root, ...rel.split("/")));
+    hash.update(Buffer.from(rel, "utf8"));
+    hash.update(NUL);
+    hash.update(Buffer.from(String(data.length), "ascii"));
+    hash.update(NUL);
+    hash.update(data);
+  }
+  return `sha256:${hash.digest("hex")}`;
+}
+
+function readInstallMarker(dest) {
+  const markerPath = path.join(dest, MARKER_NAME);
+  const st = lstatSafe(markerPath);
+  if (!st || !st.isFile()) return null;
+  try {
+    const data = JSON.parse(fs.readFileSync(markerPath, "utf8"));
+    if (data && data.name === SKILL_NAME && typeof data.version === "string" && typeof data.digest === "string") {
+      return { version: data.version, digest: data.digest };
+    }
+  } catch {
+    // Unreadable or invalid marker: treat the copy as unrecognized.
+  }
+  return null;
+}
+
+function copySkill(dest, version) {
+  fs.cpSync(SKILL_SOURCE, dest, {
+    recursive: true,
+    filter: (src) => {
+      const base = path.basename(src);
+      return base !== "__pycache__" && !base.endsWith(".pyc") && base !== MARKER_NAME;
+    },
+  });
+  const marker = { name: SKILL_NAME, version, digest: skillTreeDigest(dest) };
+  fs.writeFileSync(path.join(dest, MARKER_NAME), `${JSON.stringify(marker, null, 2)}\n`, "utf8");
+}
+
+function versionTuple(version) {
+  const m = /^([0-9]+)[.]([0-9]+)[.]([0-9]+)/.exec(version || "");
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+}
+
+function isNewer(installed, current) {
+  const a = versionTuple(installed);
+  const b = versionTuple(current);
+  if (!a || !b) return false;
+  for (let i = 0; i < 3; i += 1) {
+    if (a[i] !== b[i]) return a[i] > b[i];
+  }
+  return false;
+}
+
+/** Classify an existing copied install as current, pristine (upgradable), modified, or unknown. */
+function installedCopyState(dest) {
+  const marker = readInstallMarker(dest);
+  const onDisk = skillTreeDigest(dest);
+  let installed;
+  if (marker) {
+    if (onDisk !== marker.digest) return { state: "modified", installed: marker.version };
+    installed = marker.version;
+  } else if (LEGACY_RELEASE_DIGESTS.has(onDisk)) {
+    installed = LEGACY_RELEASE_DIGESTS.get(onDisk);
+  } else {
+    return { state: "unknown", installed: null };
+  }
+  return { state: onDisk === skillTreeDigest(SKILL_SOURCE) ? "current" : "pristine", installed };
+}
+
 function installToTarget(dest, { linkMode, force, dryRun }) {
   if (!fs.existsSync(path.join(SKILL_SOURCE, "SKILL.md"))) {
     throw new Error(`Skill source missing SKILL.md: ${SKILL_SOURCE}`);
   }
+  const version = readVersion();
+  let upgradeFrom = null;
 
   const existing = lstatSafe(dest);
   if (existing) {
+    if (existing.isSymbolicLink() && linkMode) {
+      try {
+        if (fs.realpathSync(dest) === fs.realpathSync(SKILL_SOURCE)) {
+          return `unchanged (already linked): ${dest}`;
+        }
+      } catch {
+        // Broken link; fall through to force/skip handling.
+      }
+    }
     if (!force) {
-      return `skipped (exists; pass --force to replace): ${dest}`;
+      if (existing.isSymbolicLink() || !existing.isDirectory()) {
+        return `skipped (exists; pass --force to replace): ${dest}`;
+      }
+      // Without --force, only replace a copy that still matches what an installer wrote.
+      const { state, installed } = installedCopyState(dest);
+      if (state === "current") return `unchanged (up to date, v${installed}): ${dest}`;
+      if (state === "modified") return `skipped (modified since install; pass --force to replace): ${dest}`;
+      if (state === "unknown") {
+        return `skipped (exists without a giterview version marker; pass --force to replace): ${dest}`;
+      }
+      if (isNewer(installed, version)) {
+        return `skipped (installed v${installed} is newer than v${version}; pass --force to downgrade): ${dest}`;
+      }
+      upgradeFrom = installed;
     }
     if (!dryRun) {
       removeExisting(dest);
@@ -78,24 +246,26 @@ function installToTarget(dest, { linkMode, force, dryRun }) {
   }
 
   if (dryRun) {
-    const mode = linkMode ? (process.platform === "win32" ? "junction" : "symlink") : "copy";
+    let mode = linkMode ? (process.platform === "win32" ? "junction" : "symlink") : "copy";
+    if (upgradeFrom !== null) mode = `upgrade v${upgradeFrom} -> v${version}, ${mode}`;
     return `dry-run (${mode}): ${dest} -> ${SKILL_SOURCE}`;
   }
 
+  const upgraded = upgradeFrom !== null ? `upgraded v${upgradeFrom} -> v${version}, ` : "";
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   if (linkMode) {
     try {
       const linkType = process.platform === "win32" ? "junction" : "dir";
       fs.symlinkSync(SKILL_SOURCE, dest, linkType);
-      return `linked (${linkType}): ${dest} -> ${SKILL_SOURCE}`;
+      return `${upgraded}linked (${linkType}): ${dest} -> ${SKILL_SOURCE}`;
     } catch {
-      fs.cpSync(SKILL_SOURCE, dest, { recursive: true });
-      return `copied (link fallback): ${dest}`;
+      copySkill(dest, version);
+      return `${upgraded}copied (link fallback): ${dest}`;
     }
   }
 
-  fs.cpSync(SKILL_SOURCE, dest, { recursive: true });
-  return `copied: ${dest}`;
+  copySkill(dest, version);
+  return `${upgraded}copied: ${dest}`;
 }
 
 function uninstallFromTarget(dest, { dryRun }) {
@@ -122,7 +292,8 @@ Install Options:
   --agents <list>                 Comma-separated targets: antigravity,claude,codex,opencode,grok,agents
   --include-universal             Also target ~/.agents/skills/giterview
   --link                          Create symlink/junction instead of copying (default: copy, safe for npx)
-  --force                         Replace existing installation at target path
+  --force                         Replace existing installation even if modified or unrecognized
+                                  (unmodified copies from an earlier version are upgraded automatically)
   --uninstall                     Remove giterview from selected agent paths
   --dry-run                       Print planned actions without writing files
   --home <path>                   Override home directory (for testing)
@@ -198,21 +369,25 @@ function runInstall(args) {
 
 function runAnalyze(args) {
   const candidates = process.platform === "win32" ? ["python", "python3", "py"] : ["python3", "python"];
-  for (const py of candidates) {
-    const probe = spawnSync(py, ["--version"], { stdio: "ignore" });
+  const versionCheck = "import sys; raise SystemExit(0 if sys.version_info >= (3, 9) else 1)";
+  for (const name of candidates) {
+    const exe = findExecutable(name);
+    if (!exe) continue;
+    const probeArgs = name === "py" ? ["-3", "-c", versionCheck] : ["-c", versionCheck];
+    const probe = spawnSync(exe, probeArgs, { stdio: "ignore" });
     if (probe.status === 0) {
-      const pyArgs = py === "py" ? ["-3", ANALYZER_PATH, ...args] : [ANALYZER_PATH, ...args];
-      const res = spawnSync(py, pyArgs, { stdio: "inherit" });
+      const pyArgs = name === "py" ? ["-3", ANALYZER_PATH, ...args] : [ANALYZER_PATH, ...args];
+      const res = spawnSync(exe, pyArgs, { stdio: "inherit" });
       return res.status ?? 1;
     }
   }
-  console.error("Python 3.9+ is required to run `giterview analyze`, but no python executable was found in PATH.");
+  console.error("Python 3.9+ is required to run `giterview analyze`, but no compatible python executable was found in PATH.");
   return 1;
 }
 
 function main() {
   const argv = process.argv.slice(2);
-  if (argv.includes("--version") || argv.includes("-v")) {
+  if (argv[0] === "--version" || argv[0] === "-v") {
     console.log(readVersion());
     return 0;
   }
