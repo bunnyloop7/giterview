@@ -507,9 +507,9 @@ def run_git(
     env = os.environ.copy()
     env.setdefault("GIT_TERMINAL_PROMPT", "0")
     # Force English Git messages (e.g. --shortstat) while preserving UTF-8 character handling.
-    if "LC_ALL" in env:
-        env.setdefault("LC_CTYPE", env["LC_ALL"])
-        env.pop("LC_ALL", None)
+    lc_all = env.pop("LC_ALL", None)
+    if lc_all:
+        env["LC_CTYPE"] = lc_all
     env["LC_MESSAGES"] = "C"
     env["LANGUAGE"] = "C"
     if not network:
