@@ -2,7 +2,7 @@
   "name": "giterview",
   "displayName": "Giterview",
   "description": "Cross-agent repository architecture coach: analyze any local repo or Git URL read-only and learn its core design decisions via Q&A explanation or interactive interview mode.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "author": {
     "name": "bunnyloop7",
     "url": "https://github.com/bunnyloop7"

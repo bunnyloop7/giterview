@@ -1,6 +1,6 @@
 {
   "name": "giterview",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Cross-agent repository architecture coach: learn and explain core design decisions via Q&A explanation or interactive interview mode.",
   "author": {
     "name": "bunnyloop7",
