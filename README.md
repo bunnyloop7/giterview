@@ -6,7 +6,9 @@
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](#key-design-highlights)
 [![Agents](https://img.shields.io/badge/agents-Antigravity%20%7C%20Claude%20%7C%20Codex%20%7C%20OpenCode%20%7C%20Grok-purple.svg)](#installation)
 
-**Git + Interview** — a clean-room, read-only, cross-agent coding skill that turns any local repository or Git URL into a **cached architecture Q&A** or an **interactive design interview**, grounded strictly in real files, symbols, and Git commits — at **four difficulty levels**, from a plain-language tour of *how your own (maybe AI-built) project runs* to expert interview depth.
+**Git + Interview** — a read-only, cross-agent coding skill that turns any local repository or Git URL into a **citation-verified architecture Q&A**, an **interactive mock design interview**, or an **offline HTML tour**.
+
+Built for technical interview prep, defending projects you wrote (including AI-assisted code), and ramping up on unfamiliar codebases—strictly grounded in real `file:line` references, symbols, and Git commits across **four difficulty levels**.
 
 Works across **Antigravity**, **Claude Code**, **OpenAI Codex**, **OpenCode**, **Grok Build**, and any agent supporting the [Agent Skills](https://agentskills.io) standard.
 
@@ -27,9 +29,25 @@ npx skills add bunnyloop7/giterview -g -a antigravity -a claude-code -a codex -a
 Then ask your coding agent in any language:
 
 ```text
-Use giterview on this repository.
-Start a giterview interview on https://github.com/pallets/flask
+Start a giterview interview on this repository.
+Use giterview to explain https://github.com/pallets/flask
+giterview --diff main..HEAD
 ```
+
+---
+
+## Preview (Offline HTML Tour & Interactive Interview)
+
+Export any citation-verified map to a self-contained, zero-token `.giterview/tour.html` with `--export-html`:
+
+![giterview Interactive Interview Mode](./docs/images/tour-interview.png)
+
+<details>
+<summary><strong>See Decisions Q&amp;A view (Level 1–4 depth switcher + verified citations)</strong></summary>
+
+![giterview Decisions Q&A View](./docs/images/tour-qa.png)
+
+</details>
 
 ---
 
@@ -88,6 +106,10 @@ New Constraint: The user runs your tool inside a `git worktree`, where `.git` is
 ```
 
 *(If you get stuck at any step, ask for a **hint** first, then neutral **A/B/C choices**.)*
+
+### Plus: Diff Mode (`--diff`) & Offline HTML Tour (`--export-html`)
+- **Diff / PR Mode (`--diff`)**: Explain or drill strictly on uncommitted working-tree changes (`giterview --diff`) or a branch/PR commit range (`giterview interview --diff main..HEAD`) without overwriting `.giterview/map.md`.
+- **Offline HTML Tour (`--export-html`)**: Deterministically render any verified `.giterview/map.md` into `.giterview/tour.html`—complete with Overview/How It Runs, an inline SVG module diagram, Level 1–4 searchable Q&A cards, and interactive interview flashcards (zero external CDNs, zero LLM tokens, `default-src 'none'` CSP).
 
 ---
 
@@ -176,7 +198,8 @@ npx giterview install --all --uninstall
 npx github:bunnyloop7/giterview
 ```
 
-### Option 3: Local Clone + Python Installer (Symlink / Junction)
+<details>
+<summary><strong>Option 3: Local Clone + Python Installer (Symlink / Junction)</strong></summary>
 
 Clone the repository and link `skills/giterview` into all 5 agents (uses Windows Directory Junctions without Administrator rights, or POSIX symlinks):
 
@@ -194,6 +217,21 @@ python scripts/install.py --all --copy --force
 python scripts/install.py --all --uninstall
 ```
 
+</details>
+
+<details>
+<summary><strong>Option 4: Per-Agent Setup Reference &amp; Native Plugin Paths</strong></summary>
+
+| Agent | Native Packaging in Repo | Global Skill Path | Notes / Native Commands |
+|---|---|---|---|
+| **Antigravity** | Root `plugin.json` + `skills/giterview/` | `~/.gemini/config/skills/giterview` | Discovered automatically in global or workspace `.agents/skills/` |
+| **Claude Code** | `.claude-plugin/plugin.json` & `marketplace.json` | `~/.claude/skills/giterview` | `/plugin marketplace add https://github.com/bunnyloop7/giterview` then `/plugin install giterview@giterview-marketplace` |
+| **OpenAI Codex** | `skills/giterview/agents/openai.yaml` + `SKILL.md` | `~/.codex/skills/giterview` | Invoke with `$giterview` or natural language. Codex documents `~/.agents/skills/` as the user skill folder; add `--include-universal` to install there as well |
+| **OpenCode** | `skills/giterview/SKILL.md` | `~/.config/opencode/skills/giterview` | Also discovers `.opencode/skills/` and `~/.agents/skills/` |
+| **Grok Build (xAI)** | Root `plugin.json` + `skills/giterview/` | `~/.grok/skills/giterview` | Compatible with `grok plugin` and `.grok/skills/` / `~/.agents/skills/` |
+
+</details>
+
 ### Upgrading
 
 Re-run the installer from the latest release (`@latest` keeps `npx` from reusing an older cached copy):
@@ -205,16 +243,6 @@ npx giterview@latest
 - Copied installs carry a `.giterview-version` marker. A copy that still matches what an installer wrote — including an unmodified v0.1.0 copy — is upgraded in place, and an up-to-date copy is left unchanged.
 - Copies you edited, copies the installer cannot recognize, and copies from a newer version are skipped with a message; pass `--force` to replace them.
 - Linked installs (`--link`, or the Python installer's default junction/symlink) always follow their source checkout; update that checkout with `git pull`.
-
-### Option 4: Per-Agent Setup Reference
-
-| Agent | Native Packaging in Repo | Global Skill Path | Notes / Native Commands |
-|---|---|---|---|
-| **Antigravity** | Root `plugin.json` + `skills/giterview/` | `~/.gemini/config/skills/giterview` | Discovered automatically in global or workspace `.agents/skills/` |
-| **Claude Code** | `.claude-plugin/plugin.json` & `marketplace.json` | `~/.claude/skills/giterview` | `/plugin marketplace add https://github.com/bunnyloop7/giterview` then `/plugin install giterview@giterview-marketplace` |
-| **OpenAI Codex** | `skills/giterview/agents/openai.yaml` + `SKILL.md` | `~/.codex/skills/giterview` | Invoke with `$giterview` or natural language. Codex documents `~/.agents/skills/` as the user skill folder; add `--include-universal` to install there as well |
-| **OpenCode** | `skills/giterview/SKILL.md` | `~/.config/opencode/skills/giterview` | Also discovers `.opencode/skills/` and `~/.agents/skills/` |
-| **Grok Build (xAI)** | Root `plugin.json` + `skills/giterview/` | `~/.grok/skills/giterview` | Compatible with `grok plugin` and `.grok/skills/` / `~/.agents/skills/` |
 
 ---
 
@@ -256,6 +284,9 @@ giterview interview --diff main..HEAD (project defense lens)
 ---
 
 ## Standalone Analyzer CLI
+
+<details>
+<summary><strong>Show CLI commands &amp; environment variables</strong></summary>
 
 Run the read-only analyzer directly from any terminal (Windows PowerShell, macOS, Linux):
 
@@ -300,6 +331,8 @@ python skills/giterview/scripts/analyze_repo.py /path/to/repo --show-commit 67c1
 | `GITERVIEW_CLONE_DIR` | `~/.cache/giterview/repos` | Base directory where remote Git URLs are cloned and reused via `git pull --ff-only`. Overridden by `--clone-dir`. |
 | `GITERVIEW_LANG` | OS/locale auto-detect (`en`, `ko`, `ja`, `zh`, `es`, `pt`, `de`, `fr`) | Optional language override for `giterview --help` and `meta.preferred_language` when the prompt language is ambiguous. |
 
+</details>
+
 ---
 
 ## Security Model
@@ -317,11 +350,16 @@ Known limitations (for example, a cached `map.md` can be forged by anyone who ca
 
 ## Repository Structure
 
+<details>
+<summary><strong>Show repository layout</strong></summary>
+
 ```text
 giterview/
 ├── package.json                           # Zero-dependency npm/npx package manifest
 ├── bin/
 │   └── giterview.mjs                      # Cross-platform Node CLI (install / analyze)
+├── docs/
+│   └── images/                            # README screenshots & GitHub social preview
 ├── plugin.json                            # Antigravity & Grok Build plugin manifest
 ├── .claude-plugin/
 │   ├── plugin.json                        # Claude Code plugin manifest
@@ -343,6 +381,8 @@ giterview/
 ├── tests/
 │   ├── test_analyze_repo.py               # Unit & integration tests for analyze_repo.py
 │   ├── test_correctness.py                # History, partial-clone, parser, and git-failure regressions
+│   ├── test_diff_mode.py                  # Uncommitted diff & commit-range analysis regressions
+│   ├── test_export_html.py                # Deterministic offline HTML tour & atomic export tests
 │   ├── test_run_facts.py                  # JS/TS alias resolution, run commands, routes, env names, symbols, diagram
 │   ├── test_verify_map.py                 # Map citation verifier and topic caches
 │   ├── test_security.py                   # Execution-hardening and prompt-injection regressions
@@ -352,6 +392,8 @@ giterview/
 ├── SECURITY.md                            # Threat model, guarantees, limits, reporting
 └── README.md
 ```
+
+</details>
 
 ---
 
