@@ -1,0 +1,69 @@
+/* Shared look for the giterview promo cards (cards.html) and demo video (demo.html). */
+:root {
+  --bg: #0b1120; --surface: #111c33; --surface2: #0a1222; --line: #24344f;
+  --text: #e6edf7; --muted: #94a3b8; --accent: #38bdf8; --ok: #22c55e; --warn: #f59e0b;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); }
+body { font-family: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", sans-serif; -webkit-font-smoothing: antialiased; }
+.mono, code, .cmd { font-family: "Cascadia Code", "Cascadia Mono", Consolas, ui-monospace, SFMono-Regular, monospace; }
+code { background: var(--surface2); border: 1px solid var(--line); border-radius: 0.3em; padding: 0.02em 0.32em; color: #bae6fd; font-size: 0.88em; }
+b, strong { color: #fff; }
+.accent { color: var(--accent); }
+.ok { color: #4ade80; }
+.warn { color: #fbbf24; }
+.muted { color: var(--muted); }
+
+.stage {
+  position: relative; overflow: hidden;
+  background:
+    radial-gradient(1100px 700px at 12% 8%, rgba(56, 189, 248, 0.11), transparent 60%),
+    radial-gradient(900px 640px at 96% 104%, rgba(34, 197, 94, 0.08), transparent 60%),
+    var(--bg);
+}
+.stage::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background-image: linear-gradient(rgba(148, 163, 184, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(148, 163, 184, 0.05) 1px, transparent 1px);
+  background-size: 48px 48px;
+  -webkit-mask-image: radial-gradient(ellipse at center, #000 35%, transparent 85%);
+  mask-image: radial-gradient(ellipse at center, #000 35%, transparent 85%);
+}
+
+.brand { font-weight: 800; letter-spacing: -0.03em; color: #fff; }
+.brand span { color: var(--accent); }
+
+.pill {
+  display: inline-flex; align-items: center; gap: 0.5em; padding: 0.35em 0.9em; border-radius: 999px;
+  border: 1px solid var(--line); background: rgba(17, 28, 51, 0.85); color: #cbd5e1; font-weight: 600; white-space: nowrap;
+}
+.pill.ok { border-color: rgba(34, 197, 94, 0.55); color: #4ade80; background: rgba(34, 197, 94, 0.08); }
+.pill .dot { width: 0.55em; height: 0.55em; border-radius: 50%; background: currentColor; }
+.chips { display: flex; flex-wrap: wrap; gap: 0.5em; }
+
+.cmd {
+  display: inline-flex; align-items: center; gap: 0.6em; padding: 0.5em 0.9em; border-radius: 0.45em;
+  background: var(--surface2); border: 1px solid #2c3f5e; color: var(--accent); font-weight: 600;
+}
+.cmd::before { content: "$"; color: #64748b; }
+
+.window {
+  position: relative; background: #0f172a; border: 1px solid #2b3c5a; border-radius: 16px; overflow: hidden;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.02) inset;
+}
+.window > .bar {
+  height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 16px;
+  background: #0a1324; border-bottom: 1px solid #22314d; color: var(--muted); font-size: 15px;
+}
+.window > .bar i { width: 12px; height: 12px; border-radius: 50%; background: #334155; display: inline-block; }
+.window > .bar .title { margin-left: 10px; }
+.frame-clip { position: relative; overflow: hidden; }
+.frame-clip iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; background: #0f172a; }
+
+.qbtn {
+  display: inline-block; padding: 0.3em 0.75em; border-radius: 0.4em; border: 1px solid #334155;
+  background: #1e293b; color: #e2e8f0; font-weight: 600; white-space: nowrap;
+}
+.qbtn.reveal { border-color: var(--ok); color: #4ade80; background: transparent; }
+.box { border-left: 4px solid var(--warn); background: var(--surface2); border-radius: 0.45em; padding: 0.55em 0.8em; }
+.box.green { border-left-color: var(--ok); }

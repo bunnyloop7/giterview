@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>giterview promo cards</title>
+<link rel="stylesheet" href="promo.css">
+<style>
+  body { padding: 0; }
+  body.preview { padding: 24px; display: grid; gap: 24px; justify-content: center; background: #020617; }
+  .card-stage { width: 1600px; height: 900px; font-size: 22px; }
+  .card-stage > * { position: absolute; }
+  .label { font-size: 22px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); }
+  .foot { left: 100px; right: 100px; bottom: 38px; display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 22px; }
+  .foot .brand { font-size: 30px; }
+  .foot .page { margin-left: 18px; color: #475569; }
+
+  /* Card 1: hook */
+  .c1-top { left: 100px; top: 78px; display: flex; gap: 12px; font-size: 21px; }
+  .c1-h { left: 100px; top: 128px; margin: 0; font-size: 92px; line-height: 1.08; font-weight: 800; letter-spacing: -0.025em; }
+  .c1-left { left: 100px; top: 392px; width: 620px; }
+  .c1-left .lead { margin: 0 0 34px; font-size: 33px; line-height: 1.42; color: #cbd5e1; }
+  .c1-left .brand { font-size: 1em; }
+  .c1-left .cmd { font-size: 36px; }
+  .mock { left: 780px; top: 372px; width: 720px; padding: 22px 26px; border-radius: 18px; background: rgba(17, 28, 51, 0.92);
+          border: 1px solid #2b3c5a; box-shadow: 0 30px 80px rgba(0, 0, 0, 0.5); font-size: 20px; line-height: 1.42; }
+  .mock-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+  .mock-head .tabchip { padding: 4px 12px; border-radius: 8px; background: var(--accent); color: #0b1220; font-weight: 700; }
+  .mock-head .pill { margin-left: auto; font-size: 17px; }
+  .mock-q { font-size: 24px; font-weight: 600; color: #fff; margin-bottom: 12px; }
+  .mock .box { margin-bottom: 10px; }
+  .mock .ev { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 8px; font-size: 17px; }
+  .mock .btns { display: flex; gap: 10px; font-size: 18px; margin-top: 4px; }
+  .mock .btns .reveal { margin-left: auto; }
+
+  /* Card 2: how it works */
+  .c-title { left: 100px; top: 78px; }
+  .c-title h2 { margin: 10px 0 0; font-size: 64px; line-height: 1.1; font-weight: 800; letter-spacing: -0.02em; }
+  .steps { left: 100px; top: 270px; width: 1400px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 40px; }
+  .step-head { display: flex; align-items: center; gap: 16px; margin-bottom: 18px; }
+  .num { width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: #0b1220; font-size: 28px; font-weight: 800; flex: none; }
+  .step-head h3 { margin: 0; font-size: 38px; font-weight: 800; }
+  .mini { height: 236px; padding: 18px 20px; border-radius: 14px; background: rgba(10, 18, 34, 0.95); border: 1px solid #2b3c5a; overflow: hidden; }
+  .mini.term { font-family: "Cascadia Code", Consolas, monospace; font-size: 17px; line-height: 1.75; color: #cbd5e1; white-space: pre; }
+  .mini.term .p { color: #64748b; } .mini.term .c { color: var(--accent); font-weight: 600; } .mini.term .ag { color: #4ade80; } .mini.term .cm { color: #64748b; }
+  .bubble { padding: 12px 16px; border-radius: 14px; font-size: 21px; line-height: 1.4; }
+  .bubble.me { background: #1d4ed8; color: #fff; margin-left: 36px; border-bottom-right-radius: 4px; margin-bottom: 14px; }
+  .bubble.alt { background: #1e293b; color: #cbd5e1; margin-left: 36px; border-bottom-right-radius: 4px; font-size: 19px; }
+  .mini .qq { font-size: 21px; font-weight: 600; line-height: 1.4; color: #fff; margin-bottom: 14px; }
+  .mini .qrow { display: flex; flex-wrap: wrap; gap: 8px; font-size: 17px; }
+  .mini .box { font-size: 18px; margin-bottom: 12px; padding: 8px 12px; }
+  .step p { margin: 18px 0 0; font-size: 24px; line-height: 1.45; color: #cbd5e1; }
+  .also { left: 100px; top: 748px; width: 1400px; font-size: 23px; color: var(--muted); }
+  .also b { color: #cbd5e1; }
+
+  /* Card 3: real tour UI with callouts */
+  .c3-left { left: 90px; top: 78px; width: 470px; }
+  .c3-left h2 { margin: 12px 0 30px; font-size: 56px; line-height: 1.1; font-weight: 800; letter-spacing: -0.02em; }
+  .c3-list { list-style: none; margin: 0; padding: 0; }
+  .c3-list li { display: flex; gap: 16px; margin-bottom: 22px; font-size: 24px; line-height: 1.4; color: #cbd5e1; }
+  .c3-list .num { width: 40px; height: 40px; font-size: 21px; margin-top: 1px; }
+  .c3-note { left: 90px; top: 742px; width: 470px; font-size: 18px; line-height: 1.45; color: #64748b; }
+  .c3-win { left: 610px; top: 60px; width: 900px; height: 760px; }
+  .c3-win .frame-clip { width: 900px; height: 716px; }
+  .marker { position: absolute; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: var(--accent);
+            color: #0b1220; font-size: 23px; font-weight: 800; box-shadow: 0 0 0 6px rgba(56, 189, 248, 0.25), 0 8px 20px rgba(0, 0, 0, 0.5); }
+  .ring { position: absolute; border: 3px solid var(--accent); border-radius: 12px; box-shadow: 0 0 24px rgba(56, 189, 248, 0.45); }
+
+  /* Card 4: grounded */
+  .cmp { left: 100px; top: 232px; width: 1400px; display: grid; grid-template-columns: 1fr 1.25fr; border-radius: 16px; overflow: hidden; border: 1px solid #2b3c5a; font-size: 24px; }
+  .cmp > div { padding: 13px 24px; border-top: 1px solid #1e2b44; line-height: 1.35; }
+  .cmp .h { border-top: 0; font-weight: 700; font-size: 21px; letter-spacing: 0.04em; background: #0a1222; }
+  .cmp .bad { color: #94a3b8; background: rgba(15, 23, 42, 0.85); }
+  .cmp .bad::before { content: "✕"; color: #f87171; margin-right: 14px; font-weight: 700; }
+  .cmp .good { color: #f1f5f9; background: rgba(34, 197, 94, 0.07); border-left: 1px solid #1e2b44; }
+  .cmp .good::before { content: "✓"; color: #4ade80; margin-right: 14px; font-weight: 800; }
+  .levels { left: 100px; top: 588px; width: 1400px; }
+  .levels .lv-label { font-size: 22px; color: var(--muted); margin-bottom: 12px; }
+  .lv-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; }
+  .lv { padding: 14px 18px; border-radius: 14px; border: 1px solid #2b3c5a; background: rgba(17, 28, 51, 0.9); }
+  .lv b { display: block; font-size: 21px; color: var(--accent); margin-bottom: 4px; }
+  .lv span { font-size: 22px; color: #e2e8f0; }
+  .cta { left: 100px; right: 100px; top: 784px; display: flex; align-items: center; gap: 28px; font-size: 24px; color: var(--muted); }
+  .cta .brand { font-size: 44px; }
+  .cta .cmd { font-size: 30px; }
+  .cta .url { margin-left: auto; color: var(--accent); font-weight: 600; font-size: 26px; }
+</style>
+</head>
+<body>
+
+<!-- 1. Hook -->
+<section class="card-stage stage" data-card="1">
+  <div class="c1-top">
+    <span class="pill ok"><span class="dot"></span>Free &amp; open source · MIT</span>
+    <span class="pill">Claude Code · Codex · Antigravity · OpenCode · Grok Build</span>
+  </div>
+  <h1 class="c1-h">Your AI wrote the code.<br><span class="accent">Can you explain it?</span></h1>
+  <div class="c1-left">
+    <p class="lead"><span class="brand">git<span>erview</span></span> turns any repo into a <b>mock interview</b> about its real design — every answer cited to <code>file:line</code>.</p>
+    <div class="cmd">npx giterview</div>
+  </div>
+  <div class="mock">
+    <div class="mock-head"><span class="tabchip">Interview</span><span class="muted">Question 3 of 9</span><span class="pill ok">Citations verified</span></div>
+    <div class="mock-q">Your tool caches data inside <em>any</em> Git repo a user inspects. Where do you store it so <code>git status</code> stays clean?</div>
+    <div class="box"><b class="warn">Constraint 1:</b> you can't touch <code>.gitignore</code>, and it must work inside <code>git worktree</code> checkouts.</div>
+    <div class="box green"><b class="ok">Actual design:</b> append <code>.giterview/</code> to <code>&lt;gitdir&gt;/info/exclude</code>, located by asking Git itself.
+      <div class="ev"><code>analyze_repo.py:L760-L816</code><code>ensure_git_exclude</code><code>commit 67c17a1</code></div>
+    </div>
+    <div class="btns"><span class="qbtn">+ Constraint 2</span><span class="qbtn">Hint</span><span class="qbtn">Choices (A/B/C)</span><span class="qbtn reveal">Reveal Actual Design</span></div>
+  </div>
+  <div class="foot"><span class="brand">git<span>erview</span></span><span>github.com/bunnyloop7/giterview<span class="page">1/4</span></span></div>
+</section>
+
+<!-- 2. How it works -->
+<section class="card-stage stage" data-card="2">
+  <div class="c-title"><div class="label">How it works</div><h2>From install to mock interview in 3 steps</h2></div>
+  <div class="steps">
+    <div class="step">
+      <div class="step-head"><span class="num">1</span><h3>Install once</h3></div>
+      <div class="mini term"><span class="p">$</span> <span class="c">npx giterview</span>
+<span class="ag">[claude]</span> copied: ~/.claude/skills/giterview
+<span class="ag">[codex]</span> copied: ~/.codex/skills/giterview
+<span class="ag">[opencode]</span> copied: ~/.config/opencode/…
+<span class="ag">[grok]</span> copied: ~/.grok/skills/giterview
+<span class="cm"># + Antigravity</span></div>
+      <p>One command adds the skill to 5 coding agents. Zero dependencies.</p>
+    </div>
+    <div class="step">
+      <div class="step-head"><span class="num">2</span><h3>Ask your agent</h3></div>
+      <div class="mini">
+        <div class="bubble me">Start a giterview interview on this repository.</div>
+        <div class="bubble alt">or: Use giterview to explain https://github.com/pallets/flask</div>
+      </div>
+      <p>Any local folder or Git URL. It answers in your language.</p>
+    </div>
+    <div class="step">
+      <div class="step-head"><span class="num">3</span><h3>Practice</h3></div>
+      <div class="mini">
+        <div class="qq">Where do you store a cache so <code>git status</code> stays clean?</div>
+        <div class="box"><b class="warn">Constraint 1:</b> no <code>.gitignore</code> edits.</div>
+        <div class="qrow"><span class="qbtn">+ Constraint 2</span><span class="qbtn">Hint</span><span class="qbtn reveal">Reveal</span></div>
+      </div>
+      <p>Answer first, get constraints &amp; hints, then compare with the real code.</p>
+    </div>
+  </div>
+  <div class="also"><b>Also:</b> architecture Q&amp;A · overview · offline HTML tour (<code>--export-html</code>) · explain your latest changes (<code>--diff</code>)</div>
+  <div class="foot"><span class="brand">git<span>erview</span></span><span>github.com/bunnyloop7/giterview<span class="page">2/4</span></span></div>
+</section>
+
+<!-- 3. Real interview UI (unmodified tour snapshot) with callouts -->
+<section class="card-stage stage" data-card="3">
+  <div class="c3-left">
+    <div class="label">Interactive interview</div>
+    <h2>Questions come from <span class="accent">your</span> code.</h2>
+    <ol class="c3-list">
+      <li><span class="num">1</span><span>A real design decision from the repo, asked as an interview question.</span></li>
+      <li><span class="num">2</span><span>Ask for the next constraint, a hint, or A/B/C choices.</span></li>
+      <li><span class="num">3</span><span>Each constraint raises the bar, like a real interviewer.</span></li>
+      <li><span class="num">4</span><span>Reveal the actual design with <code>file:line</code> and commit evidence.</span></li>
+    </ol>
+  </div>
+  <div class="c3-note">Shown: the offline HTML tour (<code>--export-html</code>) generated for this repo. The same interview runs in your agent's chat.</div>
+  <div class="window c3-win">
+    <div class="bar"><i></i><i></i><i></i><span class="title">.giterview/tour.html — offline, zero-token</span></div>
+    <div class="frame-clip"><iframe id="c3-frame" src="tour-snapshot.html" title="giterview tour"></iframe></div>
+  </div>
+  <div class="foot"><span class="brand">git<span>erview</span></span><span>github.com/bunnyloop7/giterview<span class="page">3/4</span></span></div>
+</section>
+
+<!-- 4. Grounded, not guessed -->
+<section class="card-stage stage" data-card="4">
+  <div class="c-title"><div class="label">Why not just ask "explain this repo"?</div><h2>Grounded, not guessed.</h2></div>
+  <div class="cmp">
+    <div class="h muted">GENERIC "EXPLAIN THIS REPO" PROMPT</div><div class="h accent">GITERVIEW</div>
+    <div class="bad">Skims the README and guesses</div><div class="good">Cites <code>file:line</code>, symbols &amp; commits, then verifies them</div>
+    <div class="bad">Re-reads files every session</div><div class="good">Builds one map per commit and reuses it</div>
+    <div class="bad">Passive summary you forget in 5 minutes</div><div class="good">Hides the answer and escalates constraints</div>
+    <div class="bad">May run scripts or leave scratch files</div><div class="good">Read-only: never runs your repo's code or hooks</div>
+  </div>
+  <div class="levels">
+    <div class="lv-label">4 difficulty levels, one verified map</div>
+    <div class="lv-row">
+      <div class="lv"><b>Level 1 · Beginner</b><span>"How does my app even run?"</span></div>
+      <div class="lv"><b>Level 2 · Basic</b><span>Modules &amp; data flow</span></div>
+      <div class="lv"><b>Level 3 · In-depth</b><span>Design decisions &amp; tradeoffs</span></div>
+      <div class="lv"><b>Level 4 · Expert</b><span>Failure modes, scale &amp; security</span></div>
+    </div>
+  </div>
+  <div class="cta"><span class="brand">git<span>erview</span></span><span class="cmd">npx giterview</span><span>Free · MIT</span><span class="url">github.com/bunnyloop7/giterview</span></div>
+</section>
+
+<script src="tour-frame.js"></script>
+<script>
+(function () {
+  "use strict";
+  var params = new URLSearchParams(location.search);
+  var only = params.get("card");
+  var stages = Array.prototype.slice.call(document.querySelectorAll(".card-stage"));
+  if (only) {
+    stages.forEach(function (s) { if (s.getAttribute("data-card") !== only) s.remove(); });
+    stages = stages.filter(function (s) { return s.isConnected; });
+  } else {
+    document.body.classList.add("preview");
+  }
+
+  var SCALE = 0.9;
+  function setupCard3(stage) {
+    var frame = stage.querySelector("#c3-frame");
+    var clip = frame.parentElement;
+    frame.style.width = clip.clientWidth / SCALE + "px";
+    frame.style.height = clip.clientHeight / SCALE + "px";
+    frame.style.transform = "scale(" + SCALE + ")";
+    return TourFrame.load(frame).then(function () {
+      var T = TourFrame;
+      T.tab(frame, "interview");
+      T.open(frame, 3, "c1");
+      T.open(frame, 3, "answer");
+      var card = T.quiz(frame, 3);
+      T.scrollTo(frame, T.docTop(frame, card) - 12);
+      var base = stage.getBoundingClientRect();
+      var clipBox = clip.getBoundingClientRect();
+      // Markers sit on the window's left edge, level with their target, so they never cover tour text.
+      var edge = clipBox.left - base.left - 22;
+      function place(r, n) {
+        var m = document.createElement("div");
+        m.className = "marker";
+        m.textContent = String(n);
+        m.style.left = edge + "px";
+        m.style.top = (r.y - base.top + Math.min(r.h, 60) / 2 - 22) + "px";
+        stage.appendChild(m);
+      }
+      function union(a, b) {
+        var x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
+        return { x: x, y: y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
+      }
+      function ring(r, pad) {
+        var g = document.createElement("div");
+        g.className = "ring";
+        var bottom = Math.min(r.y + r.h + pad, clipBox.bottom - 6);
+        g.style.left = (r.x - base.left - pad) + "px";
+        g.style.top = (r.y - base.top - pad) + "px";
+        g.style.width = (r.w + pad * 2) + "px";
+        g.style.height = (bottom - r.y + pad) + "px";
+        stage.appendChild(g);
+      }
+      var rect = function (sel) { return T.rect(frame, card.querySelector(sel), SCALE); };
+      place(rect(".prompt-text"), 1);
+      var steps = union(rect('[data-toggle="c1"]'), rect('[data-toggle="choices"]'));
+      ring(steps, 5);
+      place(steps, 2);
+      place(rect('[data-box="c1"]'), 3);
+      var ev = rect(".field-evidence");
+      ring(ev, 8);
+      place(ev, 4);
+    });
+  }
+
+  // Runs once after load; render.mjs awaits it (and waits for fonts itself).
+  var prepared = null;
+  window.promoPrepare = function () {
+    if (!prepared) {
+      var waits = [];
+      stages.forEach(function (s) { if (s.getAttribute("data-card") === "3") waits.push(setupCard3(s)); });
+      prepared = Promise.all(waits).then(function () { return true; });
+    }
+    return prepared;
+  };
+  window.addEventListener("load", function () { window.promoPrepare(); });
+})();
+</script>
+</body>
+</html>

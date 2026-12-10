@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>giterview demo video</title>
+<link rel="stylesheet" href="promo.css">
+<style>
+  html, body { overflow: hidden; }
+  body.preview { background: #020617; }
+  #stage { width: 1920px; height: 1080px; transform-origin: 0 0; }
+  #stage > .layer { position: absolute; inset: 0; opacity: 0; }
+  .center { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+
+  /* Scene 1: hook (fully visible on frame 0 so it doubles as the thumbnail) */
+  #hook h1 { margin: 0; font-size: 118px; line-height: 1.1; font-weight: 800; letter-spacing: -0.025em; }
+  #hook .tag { margin-top: 56px; font-size: 32px; }
+  #hook .tag .brand { font-size: 40px; }
+
+  /* Scene 2: brand */
+  #brand .brand { font-size: 196px; line-height: 1; }
+  #brand .line { margin-top: 40px; font-size: 54px; font-weight: 600; }
+  #brand .sub { margin-top: 18px; font-size: 38px; color: var(--muted); }
+
+  /* Step captions */
+  .cap { position: absolute; left: 0; right: 0; top: 52px; text-align: center; }
+  .cap .title { display: inline-flex; align-items: center; gap: 22px; font-size: 60px; font-weight: 800; letter-spacing: -0.015em; }
+  .cap .num { width: 72px; height: 72px; border-radius: 50%; display: inline-grid; place-items: center; background: var(--accent); color: #0b1220; font-size: 40px; font-weight: 800; }
+  .cap .sub { margin-top: 10px; font-size: 36px; color: #cbd5e1; }
+  .cap .sub code { font-size: 0.85em; }
+
+  /* Scene 3: terminal */
+  #term .window { position: absolute; left: 240px; top: 300px; width: 1440px; height: 520px; }
+  #term .body { padding: 34px 40px; font-family: "Cascadia Code", Consolas, monospace; font-size: 34px; line-height: 1.75; white-space: pre; color: #cbd5e1; }
+  #term .p { color: #64748b; } #term .c { color: var(--accent); font-weight: 600; } #term .ag { color: #4ade80; }
+  .caret { display: inline-block; width: 0.6em; height: 1.05em; margin-left: 2px; vertical-align: -0.18em; background: #cbd5e1; }
+
+  /* Scene 4: agent chat */
+  #chat .window { position: absolute; left: 240px; top: 270px; width: 1440px; height: 620px; }
+  #chat .body { padding: 40px 48px; display: flex; flex-direction: column; gap: 30px; }
+  .msg { max-width: 1060px; padding: 22px 30px; border-radius: 22px; font-size: 36px; line-height: 1.45; }
+  .msg.me { align-self: flex-end; background: #1d4ed8; color: #fff; border-bottom-right-radius: 6px; min-height: 1.45em; }
+  .msg.agent { align-self: flex-start; background: #1e293b; border: 1px solid #2b3c5a; border-bottom-left-radius: 6px; }
+  .msg.agent .who { font-size: 24px; font-weight: 700; color: var(--accent); margin-bottom: 8px; letter-spacing: 0.04em; text-transform: uppercase; }
+  .msg.agent .hint { margin-top: 14px; font-size: 27px; color: var(--muted); }
+  .status { font-size: 28px; color: var(--muted); }
+  .status .dot { display: inline-block; width: 14px; height: 14px; border-radius: 50%; background: var(--ok); margin-right: 12px; }
+
+  /* Scene 5: the real exported tour */
+  #tour .window { position: absolute; left: 210px; top: 214px; width: 1500px; height: 836px; }
+  #tour .frame-clip { width: 1500px; height: 792px; }
+  #hl { position: absolute; border: 4px solid var(--accent); border-radius: 14px; box-shadow: 0 0 34px rgba(56, 189, 248, 0.55); opacity: 0; }
+
+  /* Scene 6: end card */
+  #end .brand { font-size: 176px; line-height: 1; }
+  #end .line { margin-top: 30px; font-size: 50px; font-weight: 600; }
+  #end .cmd { margin-top: 46px; font-size: 60px; }
+  #end .chips { margin-top: 46px; justify-content: center; font-size: 30px; gap: 16px; }
+  #end .agents { margin-top: 26px; font-size: 30px; color: var(--muted); }
+  #end .url { margin-top: 34px; font-size: 46px; font-weight: 700; color: var(--accent); }
+
+  /* Pointer */
+  #cursor { position: absolute; left: 0; top: 0; width: 44px; height: 54px; opacity: 0; filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.6)); transform-origin: 0 0; }
+  .ripple { position: absolute; width: 20px; height: 20px; margin: -10px 0 0 -10px; border-radius: 50%; border: 4px solid var(--accent); opacity: 0; }
+</style>
+</head>
+<body>
+<div id="stage" class="stage">
+
+  <section class="layer center" id="hook">
+    <h1>Your AI wrote the code.<br><span class="accent">Can you explain it<br>in an interview?</span></h1>
+    <div class="tag muted"><span class="brand">git<span>erview</span></span> &nbsp;·&nbsp; free &amp; open source</div>
+  </section>
+
+  <section class="layer center" id="brand">
+    <div class="brand">git<span>erview</span></div>
+    <div class="line">turns any repo into a <span class="accent">mock interview</span></div>
+    <div class="sub">grounded in its real code — every answer cited to <code>file:line</code></div>
+  </section>
+
+  <section class="layer" id="term">
+    <div class="cap"><div class="title"><span class="num">1</span>Install once</div><div class="sub">One command adds giterview to 5 coding agents</div></div>
+    <div class="window"><div class="bar"><i></i><i></i><i></i><span class="title">Terminal</span></div>
+      <div class="body" id="term-body"></div>
+    </div>
+  </section>
+
+  <section class="layer" id="chat">
+    <div class="cap"><div class="title"><span class="num">2</span>Ask your coding agent</div><div class="sub">Any local folder or Git URL. It replies in your language.</div></div>
+    <div class="window"><div class="bar"><i></i><i></i><i></i><span class="title">Your coding agent — Claude Code · Codex · Antigravity · OpenCode · Grok Build</span></div>
+      <div class="body">
+        <div class="msg me" id="chat-me"></div>
+        <div class="status" id="chat-status"><span class="dot"></span>Reading the repo (read-only) and building a verified map…</div>
+        <div class="msg agent" id="chat-agent">
+          <div class="who">Interview question</div>
+          Your tool caches an architecture map inside any Git repository a user inspects, including repos they don't own. Where do you store it so <code>git status</code> stays clean?
+          <div class="hint">Answer in your own words · ask for a hint · or say “choices”</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="layer" id="tour">
+    <div class="cap" id="cap-tour"><div class="title"><span class="num" id="tour-num">3</span><span id="tour-title"></span></div><div class="sub" id="tour-sub"></div></div>
+    <div class="window"><div class="bar"><i></i><i></i><i></i><span class="title">.giterview/tour.html — offline HTML tour, zero tokens</span></div>
+      <div class="frame-clip"><iframe id="frame" src="tour-snapshot.html" title="giterview tour"></iframe></div>
+    </div>
+    <div id="hl"></div>
+  </section>
+
+  <section class="layer center" id="end">
+    <div class="brand">git<span>erview</span></div>
+    <div class="line">Practice explaining any repo — grounded in its real code.</div>
+    <div class="cmd">npx giterview</div>
+    <div class="chips"><span class="pill ok"><span class="dot"></span>Free &amp; open source (MIT)</span><span class="pill">Read-only</span><span class="pill">Zero dependencies</span></div>
+    <div class="agents">Claude Code · Codex · Antigravity · OpenCode · Grok Build</div>
+    <div class="url">github.com/bunnyloop7/giterview</div>
+  </section>
+
+  <div class="ripple" id="ripple"></div>
+  <svg id="cursor" viewBox="0 0 22 27" aria-hidden="true"><path d="M1.5 1.5v21.2l5.6-5.3 3.6 8.1 3.7-1.6-3.6-8h7.6z" fill="#fff" stroke="#0b1220" stroke-width="1.6" stroke-linejoin="round"/></svg>
+</div>
+
+<script src="tour-frame.js"></script>
+<script>
+(function () {
+  "use strict";
+  var DURATION = 34;
+  var SCALE = 1.5; // tour zoom inside the browser window
+  var $ = function (id) { return document.getElementById(id); };
+  var clamp = function (x, a, b) { return Math.min(b === undefined ? 1 : b, Math.max(a === undefined ? 0 : a, x)); };
+  var ease = function (x) { x = clamp(x); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+  var easeOut = function (x) { x = clamp(x); return 1 - Math.pow(1 - x, 3); };
+  var lerp = function (a, b, k) { return a + (b - a) * k; };
+  // Opacity of something shown between a and b with fades of length d (no fade-in when a <= 0).
+  function vis(t, a, b, d) {
+    d = d || 0.35;
+    var inK = a <= 0 ? 1 : clamp((t - a) / d);
+    return Math.min(inK, clamp((b - t) / d));
+  }
+  // 1 normally; fades out just before and back in just after each cut time.
+  function dip(t, cuts) {
+    var k = 1;
+    cuts.forEach(function (c) { k = Math.min(k, t < c ? clamp((c - t) / 0.15) : clamp((t - c) / 0.25)); });
+    return k;
+  }
+  function show(el, op, dy) {
+    el.style.opacity = op.toFixed(3);
+    el.style.visibility = op > 0 ? "visible" : "hidden";
+    if (dy !== undefined) el.style.transform = "translateY(" + dy.toFixed(1) + "px)";
+  }
+
+  // ----- Scene times (seconds) -----
+  var S = {
+    hook: [0, 3.3], brand: [3.4, 6.1], term: [6.2, 10.6], chat: [10.7, 16.1], tour: [16.2, 30.2], end: [30.3, DURATION + 1],
+  };
+
+  // ----- Terminal: real `npx giterview` output lines (bin/giterview.mjs prints "[agent] copied: <path>") -----
+  var CMD = "npx giterview";
+  var OUT = [
+    ["antigravity", "~/.gemini/config/skills/giterview"],
+    ["claude", "~/.claude/skills/giterview"],
+    ["codex", "~/.codex/skills/giterview"],
+    ["opencode", "~/.config/opencode/skills/giterview"],
+    ["grok", "~/.grok/skills/giterview"],
+  ];
+  function esc(s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;"); }
+  function caret(t) { return Math.floor(t * 2.2) % 2 === 0 ? '<span class="caret"></span>' : '<span class="caret" style="opacity:0"></span>'; }
+  function renderTerm(t) {
+    var typed = Math.round(clamp((t - 6.7) / 0.9) * CMD.length);
+    var html = '<span class="p">$</span> <span class="c">' + esc(CMD.slice(0, typed)) + "</span>";
+    if (t < 7.9) html += caret(t);
+    for (var i = 0; i < OUT.length; i++) {
+      if (t >= 8.0 + i * 0.2) html += '\n<span class="ag">[' + OUT[i][0] + "]</span> copied: " + esc(OUT[i][1]);
+    }
+    if (t >= 9.2) html += '\n<span class="p">$</span> ' + caret(t);
+    $("term-body").innerHTML = html;
+  }
+
+  // ----- Chat -----
+  var ASK = "Start a giterview interview on this repository.";
+  function renderChat(t) {
+    var typed = Math.round(clamp((t - 11.2) / 1.5) * ASK.length);
+    $("chat-me").textContent = ASK.slice(0, typed);
+    show($("chat-status"), vis(t, 13.0, 13.9, 0.2));
+    var a = clamp((t - 13.9) / 0.4);
+    show($("chat-agent"), a, lerp(20, 0, easeOut(a)));
+    $("chat-status").style.display = t < 13.9 ? "" : "none";
+  }
+
+  // ----- Tour (real exported HTML) -----
+  var frame = $("frame");
+  var T = window.TourFrame;
+  var Q = 3; // "HEAD-Keyed Local Cache Without Polluting Target Repos"
+  var y0 = 0, y1 = null, applied = {};
+  function quizEl(sel) { return T.quiz(frame, Q).querySelector(sel); }
+  function center(el, fx, fy) {
+    var r = T.rect(frame, el, SCALE);
+    return { x: r.x + r.w * (fx === undefined ? 0.5 : fx), y: r.y + r.h * (fy === undefined ? 0.62 : fy) };
+  }
+  var CLICKS = [
+    { t: 17.6, name: "c1", el: function () { return quizEl('[data-toggle="c1"]'); }, run: function () { T.open(frame, Q, "c1"); } },
+    { t: 19.4, name: "hint", el: function () { return quizEl('[data-toggle="hint"]'); }, run: function () { T.open(frame, Q, "hint"); } },
+    { t: 21.0, name: "answer", el: function () { return quizEl('[data-toggle="answer"]'); }, run: function () { T.open(frame, Q, "answer"); } },
+    { t: 27.4, name: "tab", el: function () { return T.q(frame, '.tab[data-tab="decisions"]'); }, run: function () { T.tab(frame, "decisions"); } },
+    { t: 28.3, name: "lv1", el: function () { return T.q(frame, '.lvl-btn[data-lvl="1"]'); }, run: function () { T.level(frame, 1); } },
+    { t: 29.4, name: "lv4", el: function () { return T.q(frame, '.lvl-btn[data-lvl="4"]'); }, run: function () { T.level(frame, 4); } },
+  ];
+  var REST = { x: 1790, y: 860 }; // parked outside the browser window
+  // Pointer waypoints: arrive at `t`; moves during the 0.8 s before arriving.
+  var PATH = [
+    { t: 16.7, at: function () { return REST; } },
+    { t: 17.5, at: function () { return center(CLICKS[0].el()); } },
+    { t: 19.3, at: function () { return center(CLICKS[1].el()); } },
+    { t: 20.9, at: function () { return center(CLICKS[2].el()); } },
+    { t: 22.0, at: function () { return REST; } },
+    { t: 26.7, at: function () { return REST; } },
+    { t: 27.3, at: function () { return center(CLICKS[3].el()); } },
+    { t: 28.2, at: function () { return center(CLICKS[4].el()); } },
+    { t: 29.3, at: function () { return center(CLICKS[5].el()); } },
+    { t: 31.0, at: function () { return center(CLICKS[5].el()); } },
+  ];
+  var TITLES = [
+    [16.2, 3, "Practice — in chat or the offline HTML tour", "Questions come from your repo's real design decisions"],
+    [18.1, 3, "Practice — in chat or the offline HTML tour", "Constraints escalate, one at a time"],
+    [19.9, 3, "Practice — in chat or the offline HTML tour", "Stuck? Ask for a hint, or A/B/C choices"],
+    [21.5, 3, "Practice — in chat or the offline HTML tour", "Then compare with the actual code: <code>file:line</code> + commit"],
+    [26.7, 4, "Pick your depth", "Level 1 Beginner → Level 4 Expert, from one verified map"],
+  ];
+
+  function resetTour() {
+    var card = T.quiz(frame, Q);
+    ["c1", "c2", "hint", "choices", "answer"].forEach(function (b) {
+      var box = card.querySelector('[data-box="' + b + '"]');
+      if (box && !box.classList.contains("hidden")) card.querySelector('[data-toggle="' + b + '"]').click();
+    });
+    T.level(frame, 3);
+    T.tab(frame, "interview");
+    y0 = T.docTop(frame, card) - 10;
+    y1 = null;
+    applied = {};
+    T.scrollTo(frame, y0);
+  }
+
+  function renderTour(t) {
+    CLICKS.forEach(function (c) {
+      if (t >= c.t && !applied[c.name]) { applied[c.name] = center(c.el()); c.run(); }
+    });
+    // Scroll: hold on the question, reveal the evidence, then back to the top for the level switcher.
+    if (applied.answer && y1 === null) {
+      var ev = quizEl(".field-evidence");
+      var view = frame.contentWindow.innerHeight;
+      y1 = clamp(T.docTop(frame, ev) + ev.getBoundingClientRect().height - view + 24, y0, T.maxScroll(frame));
+    }
+    var y = y0;
+    if (y1 !== null) y = lerp(y0, y1, ease((t - 21.4) / 1.1));
+    if (t >= 26.6) y = lerp(y1 === null ? y0 : y1, 0, ease((t - 26.6) / 0.5));
+    T.scrollTo(frame, y);
+
+    // Caption: the sub-line dips at every change, the title only when it changes.
+    var cur = TITLES[0];
+    TITLES.forEach(function (row) { if (t >= row[0]) cur = row; });
+    $("tour-num").textContent = String(cur[1]);
+    $("tour-title").textContent = cur[2];
+    $("tour-sub").innerHTML = cur[3];
+    var subCuts = TITLES.slice(1).map(function (row) { return row[0]; });
+    var titleCuts = TITLES.slice(1).filter(function (row, i) { return row[2] !== TITLES[i][2]; }).map(function (row) { return row[0]; });
+    $("tour-sub").style.opacity = dip(t, subCuts).toFixed(3);
+    $("cap-tour").querySelector(".title").style.opacity = dip(t, titleCuts).toFixed(3);
+
+    // Evidence highlight
+    var hl = $("hl");
+    var hk = applied.answer ? vis(t, 22.6, 26.4, 0.3) : 0;
+    if (hk > 0) {
+      var r = T.rect(frame, quizEl(".field-evidence"), SCALE);
+      var clip = frame.parentElement.getBoundingClientRect();
+      var top = Math.max(r.y - 10, clip.top + 4), bottom = Math.min(r.y + r.h + 10, clip.bottom - 4);
+      hl.style.left = (r.x - 12) + "px"; hl.style.top = top + "px";
+      hl.style.width = (r.w + 24) + "px"; hl.style.height = Math.max(0, bottom - top) + "px";
+    }
+    show(hl, hk);
+  }
+
+  function renderPointer(t) {
+    var cur = $("cursor"), rip = $("ripple");
+    var op = vis(t, 16.6, 30.1, 0.3);
+    show(cur, op);
+    if (op <= 0) { show(rip, 0); return; }
+    var i = 0;
+    while (i < PATH.length - 1 && t >= PATH[i + 1].t) i++;
+    var p;
+    if (i >= PATH.length - 1) p = PATH[PATH.length - 1].at();
+    else {
+      var a = PATH[i], b = PATH[i + 1];
+      var start = Math.max(a.t, b.t - 0.8);
+      p = t < start ? a.at() : (function () {
+        var pa = a.at(), pb = b.at(), k = ease((t - start) / (b.t - start));
+        return { x: lerp(pa.x, pb.x, k), y: lerp(pa.y, pb.y, k) };
+      })();
+    }
+    var press = 1;
+    var last = null;
+    CLICKS.forEach(function (c) { if (t >= c.t && t < c.t + 0.5) last = c; });
+    if (last) press = 1 - 0.12 * Math.sin(Math.PI * clamp((t - last.t) / 0.18));
+    cur.style.transform = "translate(" + p.x.toFixed(1) + "px," + p.y.toFixed(1) + "px) scale(" + press.toFixed(3) + ")";
+    if (last && applied[last.name]) {
+      var k = clamp((t - last.t) / 0.5);
+      var at = applied[last.name];
+      rip.style.left = at.x + "px"; rip.style.top = at.y + "px";
+      rip.style.transform = "scale(" + (1 + k * 3.2).toFixed(3) + ")";
+      show(rip, (1 - k) * 0.9);
+    } else show(rip, 0);
+  }
+
+  var lastT = -1;
+  function renderAt(t) {
+    if (t < lastT) resetTour();
+    lastT = t;
+    // Hook: slow push-in, no fade-in so frame 0 is a readable thumbnail.
+    var hook = $("hook");
+    show(hook, vis(t, S.hook[0], S.hook[1]));
+    hook.style.transform = "scale(" + (1 + 0.025 * clamp(t / S.hook[1])).toFixed(4) + ")";
+
+    var b = vis(t, S.brand[0], S.brand[1]);
+    show($("brand"), b);
+    $("brand").style.transform = "scale(" + lerp(0.94, 1, easeOut((t - S.brand[0]) / 0.6)).toFixed(4) + ")";
+
+    var te = vis(t, S.term[0], S.term[1]);
+    show($("term"), te, lerp(24, 0, easeOut((t - S.term[0]) / 0.5)));
+    if (te > 0) renderTerm(t);
+
+    var ch = vis(t, S.chat[0], S.chat[1]);
+    show($("chat"), ch, lerp(24, 0, easeOut((t - S.chat[0]) / 0.5)));
+    if (ch > 0) renderChat(t);
+
+    var to = vis(t, S.tour[0], S.tour[1]);
+    show($("tour"), to, lerp(24, 0, easeOut((t - S.tour[0]) / 0.5)));
+    if (t >= S.tour[0] - 0.5 && t <= S.tour[1] + 0.1) renderTour(t);
+    renderPointer(t);
+
+    var en = vis(t, S.end[0], S.end[1]);
+    show($("end"), en);
+    $("end").style.transform = "scale(" + lerp(0.96, 1, easeOut((t - S.end[0]) / 0.7)).toFixed(4) + ")";
+  }
+
+  var render = new URLSearchParams(location.search).has("render");
+  var prepared = null;
+  window.promoDuration = DURATION;
+  window.renderAt = renderAt;
+  window.promoPrepare = function () {
+    if (!prepared) {
+      frame.style.width = 1500 / SCALE + "px";
+      frame.style.height = 792 / SCALE + "px";
+      frame.style.transform = "scale(" + SCALE + ")";
+      prepared = T.load(frame).then(function () { resetTour(); renderAt(0); return true; });
+    }
+    return prepared;
+  };
+
+  function fit() {
+    var k = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+    $("stage").style.transform = "scale(" + k + ")";
+  }
+  window.addEventListener("load", function () {
+    window.promoPrepare().then(function () {
+      if (render) return;
+      // Browser preview: play in real time, looping.
+      document.body.classList.add("preview");
+      fit();
+      window.addEventListener("resize", fit);
+      var t0 = performance.now();
+      (function tick(now) {
+        renderAt(((now - t0) / 1000) % DURATION);
+        requestAnimationFrame(tick);
+      })(t0);
+    });
+  });
+})();
+</script>
+</body>
+</html>

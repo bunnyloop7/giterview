@@ -6,11 +6,21 @@
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](#key-design-highlights)
 [![Agents](https://img.shields.io/badge/agents-Antigravity%20%7C%20Claude%20%7C%20Codex%20%7C%20OpenCode%20%7C%20Grok-purple.svg)](#installation)
 
-**Git + Interview** — a read-only, cross-agent coding skill that turns any local repository or Git URL into a **citation-verified architecture Q&A**, an **interactive mock design interview**, or an **offline HTML tour**.
+### Your AI wrote the code. Can you explain it?
 
-Built for technical interview prep, defending projects you wrote (including AI-assisted code), and ramping up on unfamiliar codebases—strictly grounded in real `file:line` references, symbols, and Git commits across **four difficulty levels**.
+giterview turns any repository into a **mock interview about its real design**. Every question and answer is grounded in actual `file:line` references, symbols, and Git commits.
 
-Works across **Antigravity**, **Claude Code**, **OpenAI Codex**, **OpenCode**, **Grok Build**, and any agent supporting the [Agent Skills](https://agentskills.io) standard.
+![giterview demo: install with one command, ask your coding agent, then practice an interview grounded in the real code](./docs/images/demo.gif)
+
+## How It Works
+
+| 1. Install once | 2. Ask your agent | 3. Practice |
+|---|---|---|
+| `npx giterview` adds the skill to Claude Code, Codex, Antigravity, OpenCode, and Grok Build. | *"Start a giterview interview on this repository."* Works on local folders and Git URLs, in your language. | Answer, then ask for constraints, a hint, or A/B/C choices. Finally compare with the actual design and its `file:line` evidence. |
+
+**Good for:** technical interview prep · defending projects you built (including AI-assisted code) · ramping up on unfamiliar codebases · beginners who want to know how their app runs (Level 1)
+
+**Git + Interview** — a read-only, cross-agent coding skill that turns any local repository or Git URL into a **citation-verified architecture Q&A**, an **interactive mock design interview**, or an **offline HTML tour**, at **four difficulty levels**. Works across **Antigravity**, **Claude Code**, **OpenAI Codex**, **OpenCode**, **Grok Build**, and any agent supporting the [Agent Skills](https://agentskills.io) standard.
 
 ---
 
@@ -359,7 +369,8 @@ giterview/
 ├── bin/
 │   └── giterview.mjs                      # Cross-platform Node CLI (install / analyze)
 ├── docs/
-│   └── images/                            # README screenshots & GitHub social preview
+│   ├── images/                            # README screenshots, demo GIF & GitHub social preview
+│   └── promo/                             # Upload-ready X/Reddit cards & demo video, post copy, HTML sources & renderer
 ├── plugin.json                            # Antigravity & Grok Build plugin manifest
 ├── .claude-plugin/
 │   ├── plugin.json                        # Claude Code plugin manifest
