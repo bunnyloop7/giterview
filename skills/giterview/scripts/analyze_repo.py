@@ -282,6 +282,132 @@ ARCH_COMMIT_RE = re.compile(
     re.IGNORECASE,
 )
 
+PIVOT_COMMIT_RE = re.compile(
+    r"\b("
+    r"migrat(?:e|ed|ing|ion)|switch(?:ed|ing)?|replac(?:e|ed|ing)|rewrit(?:e|ten|ing)|rewrote|"
+    r"drop(?:ped|ping)?|swap(?:ped|ping)?|deprecat(?:e|ed|ing)|pivot(?:ed|ing)?|overhaul|"
+    r"instead\s+of|move(?:d)?\s+(?:from|to)|from\s+\S+\s+to\s+\S+"
+    r")\b",
+    re.IGNORECASE,
+)
+
+PIVOT_MANIFEST_FILENAMES: Set[str] = {
+    "package.json",
+    "pyproject.toml",
+    "requirements.txt",
+    "requirements-dev.txt",
+    "requirements-prod.txt",
+    "go.mod",
+    "cargo.toml",
+    "pom.xml",
+    "build.gradle",
+    "build.gradle.kts",
+    "gemfile",
+    "composer.json",
+    "dockerfile",
+    "docker-compose.yml",
+    "docker-compose.yaml",
+    "compose.yml",
+    "compose.yaml",
+    "wrangler.toml",
+    "vercel.json",
+    "fly.toml",
+    "supabase.toml",
+    "prisma.config.ts",
+    "drizzle.config.ts",
+    "drizzle.config.js",
+}
+
+_PIVOT_SCHEMA_PATH_RE = re.compile(
+    r"(?:^|/)(?:migrations?|alembic|prisma|drizzle|schemas?|entities|db/schema)(?:/|$)"
+    r"|(?:^|/)(?:schema\.(?:prisma|sql|graphql|gql|ts|js|py)|models?\.(?:py|ts|js|go|rs|java|kt))$"
+    r"|\.sql$",
+    re.IGNORECASE,
+)
+
+_PKG_JSON_DEP_LINE_RE = re.compile(
+    r'^\s*"([@A-Za-z0-9][@A-Za-z0-9_./-]{0,79})"\s*:\s*"(?:\^|~|>=?|<=?|\*|workspace:|catalog:|npm:|latest|[0-9])[^"]*"'
+)
+_REQ_DEP_LINE_RE = re.compile(
+    r"^\s*([A-Za-z0-9][A-Za-z0-9_.-]{0,63})(?:\[[^\]]*\])?\s*(?:==|>=|<=|~=|!=|>|<|;|\s*$)"
+)
+_PYPROJECT_DEP_LINE_RE = re.compile(
+    r'^\s*(?:["\']([A-Za-z0-9][A-Za-z0-9_.-]{0,63})(?:\[[^\]]*\])?\s*(?:==|>=|<=|~=|!=|>|<|["\'])|'
+    r'([A-Za-z0-9][A-Za-z0-9_.-]{0,63})\s*=\s*(?:"(?:\^|~|>=?|<=?|\*|[0-9])|\{\s*version\s*=))'
+)
+_GOMOD_DEP_LINE_RE = re.compile(r"^\s*(?:require\s+)?([A-Za-z0-9.-]+\.[A-Za-z0-9._/-]{1,96})\s+v[0-9]")
+_CARGO_DEP_LINE_RE = re.compile(r'^\s*([A-Za-z0-9_-]{1,64})\s*=\s*(?:"(?:\^|~|>=?|<=?|[0-9])|\{\s*version\s*=)')
+_COMPOSE_IMAGE_LINE_RE = re.compile(r"^\s*image\s*:\s*([^\s#]+)")
+_COMPOSE_SERVICE_SKIP = {"version", "services", "volumes", "networks"}
+
+
+def _is_pivot_manifest_path(rel: str) -> bool:
+    norm = rel.replace("\\", "/").lower()
+    base = norm.rsplit("/", 1)[-1]
+    if base in PIVOT_MANIFEST_FILENAMES:
+        return True
+    if base.startswith("requirements") and base.endswith(".txt"):
+        return True
+    if base.startswith("dockerfile"):
+        return True
+    if ("compose" in base) and base.endswith((".yml", ".yaml")):
+        return True
+    if base.endswith(".tf"):
+        return True
+    return False
+
+
+def _is_pivot_schema_path(rel: str) -> bool:
+    norm = rel.replace("\\", "/")
+    if is_test_path(norm):
+        return False
+    return bool(_PIVOT_SCHEMA_PATH_RE.search(norm))
+
+
+def _extract_manifest_dep_token(rel: str, line: str) -> Optional[str]:
+    """Extract a package or container-image identifier from a single manifest diff line."""
+    base = rel.replace("\\", "/").lower().rsplit("/", 1)[-1]
+    stripped = line.strip()
+    if not stripped or stripped.startswith(("#", "//", "/*", "*")):
+        return None
+    if base == "package.json":
+        m = _PKG_JSON_DEP_LINE_RE.match(line)
+        if m:
+            tok = m.group(1)
+            if tok not in {"version", "node", "npm", "pnpm", "yarn", "bun"}:
+                return sanitize_text(tok, 80)
+        return None
+    if base.startswith("requirements") and base.endswith(".txt"):
+        if stripped.startswith("-"):
+            return None
+        m = _REQ_DEP_LINE_RE.match(line)
+        return sanitize_text(m.group(1).lower(), 80) if m else None
+    if base == "pyproject.toml":
+        m = _PYPROJECT_DEP_LINE_RE.match(line)
+        if m:
+            tok = (m.group(1) or m.group(2) or "").lower()
+            if tok and tok not in {"python", "requires-python", "version"}:
+                return sanitize_text(tok, 80)
+        return None
+    if base == "go.mod":
+        m = _GOMOD_DEP_LINE_RE.match(line)
+        return sanitize_text(m.group(1), 96) if m else None
+    if base == "cargo.toml":
+        m = _CARGO_DEP_LINE_RE.match(line)
+        if m and m.group(1).lower() not in {"version", "edition", "rust-version"}:
+            return sanitize_text(m.group(1), 80)
+        return None
+    if ("compose" in base) and base.endswith((".yml", ".yaml")):
+        m = _COMPOSE_IMAGE_LINE_RE.match(line)
+        if m:
+            img = m.group(1).strip("'\"")
+            # Strip tag/digest only if empty? Keep image:tag redacted of any credentials.
+            img = sanitize_text(redact_secrets(img), 80)
+            if img and img not in _COMPOSE_SERVICE_SKIP:
+                return f"image:{img}"
+        return None
+    return None
+
 GIT_URL_RE = re.compile(
     r"^(?:https?://|ssh://|git://|file://|git@[^:]+:)",
     re.IGNORECASE,
@@ -1446,6 +1572,7 @@ def extract_git_history(
         "total_commits_sampled": 0,
         "initial_commits": [],
         "architecture_commits": [],
+        "pivot_commits": [],
         "large_commits": [],
         "hot_files": [],
     }
@@ -1628,6 +1755,11 @@ def extract_git_history(
             if len(hot_files) >= 15:
                 break
 
+    # Pivot / direction-shift commits across up to 300 recent non-merge commits (tree-only --name-status
+    # with --no-renames compares tree entries without fetching historical blobs on partial clones).
+    oldest_sha = initial_commits[0]["sha"] if initial_commits else None
+    pivot_commits = _extract_pivot_commits(repo_root, oldest_sha=oldest_sha)
+
     return {
         "branch": branch,
         "head_commit": head_commit,
@@ -1635,9 +1767,159 @@ def extract_git_history(
         "total_commits_sampled": total_sampled,
         "initial_commits": initial_commits,
         "architecture_commits": architecture_commits[:15],
+        "pivot_commits": pivot_commits,
         "large_commits": large_commits,
         "hot_files": hot_files,
     }
+
+
+def _extract_pivot_commits(
+    repo_root: pathlib.Path,
+    oldest_sha: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """Detect commits indicating stack/DB/schema/module direction shifts using tree-only git log."""
+    piv_res = run_git(
+        [
+            "log",
+            "--no-merges",
+            "--max-count=300",
+            "--no-textconv",
+            "--no-ext-diff",
+            "--no-renames",
+            "--name-status",
+            "--format=%x02%h%x1f%cs%x1f%s",
+        ],
+        cwd=repo_root,
+    )
+    if piv_res.returncode != 0:
+        return []
+
+    parsed: List[Dict[str, Any]] = []
+    cur: Optional[Dict[str, Any]] = None
+    for raw_line in piv_res.stdout.splitlines():
+        if raw_line.startswith("\x02"):
+            if cur is not None:
+                parsed.append(cur)
+            parts = raw_line[1:].split("\x1f")
+            if len(parts) == 3:
+                cur = {
+                    "sha": parts[0],
+                    "date": parts[1],
+                    "subject": sanitize_text(parts[2], 140),
+                    "entries": [],
+                }
+            else:
+                cur = None
+        elif cur is not None and "\t" in raw_line:
+            cols = raw_line.split("\t", 1)
+            if len(cols) == 2:
+                status = cols[0].strip()[:1].upper()
+                rel = cols[1].strip().replace("\\", "/")
+                if status in {"A", "M", "D"} and rel:
+                    cur["entries"].append((status, rel))
+    if cur is not None:
+        parsed.append(cur)
+
+    scored: List[Tuple[int, int, Dict[str, Any]]] = []
+    for idx, c in enumerate(parsed):
+        # Skip the very first commit of the repository when it only adds files (not a direction shift).
+        if oldest_sha and c["sha"] == oldest_sha:
+            if not any(st in {"M", "D"} for st, _ in c["entries"]):
+                continue
+
+        added_non_test = 0
+        deleted_non_test = 0
+        modified_non_test = 0
+        manifest_touched: List[str] = []
+        manifest_mod_or_swap = False
+        schema_touched: List[str] = []
+        deleted_samples: List[str] = []
+        added_samples: List[str] = []
+
+        for st, rel in c["entries"]:
+            if rel.startswith(".giterview/"):
+                continue
+            base = rel.rsplit("/", 1)[-1]
+            if is_sensitive_file_name(base):
+                continue
+            if any(part in IGNORED_DIRS for part in rel.split("/")[:-1]) or is_ignored_file(rel, base):
+                continue
+            if is_test_path(rel):
+                continue
+
+            safe_rel = sanitize_path(rel)
+            if st == "A":
+                added_non_test += 1
+                if len(added_samples) < 3:
+                    added_samples.append(f"A {safe_rel}")
+            elif st == "D":
+                deleted_non_test += 1
+                if len(deleted_samples) < 3:
+                    deleted_samples.append(f"D {safe_rel}")
+            elif st == "M":
+                modified_non_test += 1
+
+            if _is_pivot_manifest_path(rel):
+                if len(manifest_touched) < 4:
+                    manifest_touched.append(f"{st} {safe_rel}")
+                if st in {"M", "D"}:
+                    manifest_mod_or_swap = True
+            if _is_pivot_schema_path(rel):
+                if len(schema_touched) < 4:
+                    schema_touched.append(f"{st} {safe_rel}")
+
+        total_non_test = added_non_test + deleted_non_test + modified_non_test
+        if total_non_test == 0:
+            continue
+
+        has_pivot_subject = bool(PIVOT_COMMIT_RE.search(c["subject"]))
+        score = 0
+        reasons: List[str] = []
+
+        if manifest_touched:
+            reasons.append("manifest_change")
+            score += 2 if (manifest_mod_or_swap or len(manifest_touched) >= 2) else 1
+        if schema_touched:
+            reasons.append("schema_migration")
+            score += 3 if (modified_non_test > 0 or deleted_non_test > 0 or len(schema_touched) >= 2 or manifest_touched) else 2
+        if deleted_non_test >= 2 and added_non_test >= 2:
+            reasons.append("module_replacement")
+            score += 3
+        elif deleted_non_test >= 1 and added_non_test >= 1:
+            reasons.append("module_replacement")
+            score += 2
+        if has_pivot_subject:
+            reasons.append("pivot_subject")
+            score += 3
+
+        if score < 3:
+            continue
+
+        sample_files: List[str] = []
+        for grp in (manifest_touched, schema_touched, deleted_samples, added_samples):
+            for item in grp:
+                if item not in sample_files and len(sample_files) < 6:
+                    sample_files.append(item)
+
+        scored.append(
+            (
+                score,
+                -idx,  # newer commits break ties first
+                {
+                    "sha": c["sha"],
+                    "date": c["date"],
+                    "subject": c["subject"],
+                    "reasons": reasons,
+                    "files_changed": total_non_test,
+                    "added_count": added_non_test,
+                    "deleted_count": deleted_non_test,
+                    "sample_files": sample_files,
+                },
+            )
+        )
+
+    scored.sort(key=lambda t: (t[0], t[1]), reverse=True)
+    return [item for _, _, item in scored[:8]]
 
 
 def _extract_pkg_name_from_pep508(spec: str) -> str:
@@ -3478,6 +3760,7 @@ def analyze_repository(
                 "total_commits_sampled": 0,
                 "initial_commits": [],
                 "architecture_commits": [],
+                "pivot_commits": [],
                 "large_commits": [],
                 "hot_files": [],
             },
@@ -3608,6 +3891,7 @@ def analyze_repository(
             "total_commits_sampled": history["total_commits_sampled"],
             "initial_commits": history["initial_commits"],
             "architecture_commits": history["architecture_commits"],
+            "pivot_commits": history["pivot_commits"],
             "large_commits": history["large_commits"],
             "hot_files": history["hot_files"],
         },
@@ -3867,6 +4151,15 @@ def render_markdown(
         gh_lines.append("### Architecture / Design Commits")
         for c in gh["architecture_commits"]:
             gh_lines.append(f"- {_code(c['sha'])} ({c['date']}, {_format_commit_stats(c)}) {c['subject']}")
+    if gh.get("pivot_commits"):
+        gh_lines.append("### Potential Direction Shifts / Pivots (inspect with `--show-commit <sha>`)")
+        for c in gh["pivot_commits"]:
+            reasons_txt = ", ".join(c["reasons"])
+            files_txt = f" — {', '.join(_code(f) for f in c['sample_files'])}" if c.get("sample_files") else ""
+            gh_lines.append(
+                f"- {_code(c['sha'])} ({c['date']}, +{c['added_count']}/-{c['deleted_count']} files, {reasons_txt}) "
+                f"{c['subject']}{files_txt}"
+            )
     if gh["large_commits"]:
         gh_lines.append("### Largest Commits")
         for c in gh["large_commits"]:
@@ -3956,6 +4249,7 @@ def enforce_json_max_chars(report: Dict[str, Any], max_chars: int) -> str:
         (["how_it_runs", "commands"], 15),
         (["dependencies"], 15),
         (["git_history", "large_commits"], 5),
+        (["git_history", "pivot_commits"], 4),
         (["git_history", "architecture_commits"], 8),
         (["git_history", "hot_files"], 8),
         (["directory_tree"], 10),
@@ -4309,6 +4603,168 @@ def _sanitize_diff_excerpt(raw: str, max_lines: int = MAX_DIFF_EXCERPT_LINES) ->
     return cleaned, truncated
 
 
+def _extract_env_names_from_line(line: str, is_template_or_config: bool = False) -> Set[str]:
+    names: Set[str] = set()
+    for pat in _ENV_ACCESS_PATTERNS:
+        for m in pat.finditer(line):
+            nm = m.group(1)
+            if nm and nm not in _SYSTEM_ENV_NAMES:
+                names.add(nm)
+    if is_template_or_config:
+        m = _ENV_TEMPLATE_LINE_RE.match(line)
+        if m:
+            nm = m.group(1)
+            if nm and nm.isupper() and len(nm) >= 3 and nm not in _SYSTEM_ENV_NAMES:
+                names.add(nm)
+    return names
+
+
+def _extract_diff_pivot_signals(
+    repo_root: pathlib.Path,
+    mode: str,
+    resolved_range: Optional[str],
+    head_commit: Optional[Dict[str, str]],
+    partial: bool,
+    ordered_files: List[Dict[str, Any]],
+    untracked_paths: Set[str],
+    commits: List[Dict[str, Any]],
+    excerpts: List[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """Detect direction shifts inside a diff (dependency/service swaps, env swaps, schema & module replacements)."""
+    dependency_changes: List[Dict[str, Any]] = []
+    env_removed: Set[str] = set()
+    env_added: Set[str] = set()
+    schema_files: List[Dict[str, str]] = []
+    deleted_modules: List[str] = []
+    added_modules: List[str] = []
+
+    def _run_file_diff(raw_rel: str) -> str:
+        if mode == "worktree" and raw_rel in untracked_paths:
+            full = repo_root / raw_rel
+            text = read_text_safely(full, max_bytes=MAX_READ_BYTES, repo_root=repo_root)
+            return "\n".join(f"+{ln}" for ln in text.splitlines()[:300]) if text else ""
+        diff_cmd = ["diff", "--no-color", "--no-textconv", "--no-ext-diff", "--no-renames", "-U0"]
+        if mode == "range":
+            assert resolved_range is not None
+            diff_cmd.append(resolved_range)
+        elif head_commit is not None:
+            diff_cmd.append("HEAD")
+        else:
+            diff_cmd.append("--cached")
+        diff_cmd += ["--", raw_rel]
+        res = run_git(diff_cmd, cwd=repo_root)
+        return res.stdout if res.returncode == 0 else ""
+
+    excerpt_paths = {ex["path"] for ex in excerpts}
+    manifest_checked = 0
+    env_template_checked = 0
+
+    for f in ordered_files:
+        raw_rel = f["_raw_path"]
+        base = raw_rel.rsplit("/", 1)[-1].lower()
+        if is_sensitive_file_name(base):
+            continue
+
+        if _is_pivot_schema_path(raw_rel) and len(schema_files) < 10:
+            schema_files.append({"path": f["path"], "status": f["status"]})
+
+        if f["category"] in {"source", "config"}:
+            if f["status"].startswith("D") and len(deleted_modules) < 8:
+                deleted_modules.append(f["path"])
+            elif f["status"].startswith("A") and len(added_modules) < 8:
+                added_modules.append(f["path"])
+
+        if not (partial and mode == "range"):
+            if _is_pivot_manifest_path(raw_rel) and manifest_checked < 6:
+                manifest_checked += 1
+                diff_txt = _run_file_diff(raw_rel)
+                rem_toks: Set[str] = set()
+                add_toks: Set[str] = set()
+                for idx_ln, ln in enumerate(diff_txt.splitlines()):
+                    if idx_ln >= 400:
+                        break
+                    if ln.startswith("---") or ln.startswith("+++"):
+                        continue
+                    if ln.startswith("-"):
+                        tok = _extract_manifest_dep_token(raw_rel, ln[1:])
+                        if tok:
+                            rem_toks.add(tok)
+                    elif ln.startswith("+"):
+                        tok = _extract_manifest_dep_token(raw_rel, ln[1:])
+                        if tok:
+                            add_toks.add(tok)
+                rem_only = sorted(rem_toks - add_toks)[:10]
+                add_only = sorted(add_toks - rem_toks)[:10]
+                if rem_only or add_only:
+                    dependency_changes.append({"file": f["path"], "removed": rem_only, "added": add_only})
+
+            if (
+                base in ENV_TEMPLATE_NAMES
+                and f["path"] not in excerpt_paths
+                and env_template_checked < 3
+            ):
+                env_template_checked += 1
+                diff_txt = _run_file_diff(raw_rel)
+                for idx_ln, ln in enumerate(diff_txt.splitlines()):
+                    if idx_ln >= 200:
+                        break
+                    if ln.startswith("---") or ln.startswith("+++"):
+                        continue
+                    if ln.startswith("-"):
+                        env_removed.update(_extract_env_names_from_line(ln[1:], is_template_or_config=True))
+                    elif ln.startswith("+"):
+                        env_added.update(_extract_env_names_from_line(ln[1:], is_template_or_config=True))
+
+    for ex in excerpts:
+        base = ex["path"].rsplit("/", 1)[-1].lower()
+        is_cfg = base in ENV_TEMPLATE_NAMES or ("compose" in base and base.endswith((".yml", ".yaml")))
+        for ln in ex["lines"]:
+            if ln.startswith("---") or ln.startswith("+++"):
+                continue
+            if ln.startswith("-"):
+                env_removed.update(_extract_env_names_from_line(ln[1:], is_template_or_config=is_cfg))
+            elif ln.startswith("+"):
+                env_added.update(_extract_env_names_from_line(ln[1:], is_template_or_config=is_cfg))
+
+    env_removed_only = sorted(env_removed - env_added)[:12]
+    env_added_only = sorted(env_added - env_removed)[:12]
+    env_var_changes = (
+        {"removed": env_removed_only, "added": env_added_only}
+        if (env_removed_only or env_added_only)
+        else None
+    )
+    replaced_files = (
+        {"deleted": deleted_modules, "added": added_modules}
+        if (deleted_modules and added_modules)
+        else None
+    )
+    pivot_commits = [
+        {"short_sha": c["short_sha"], "date": c["date"], "subject": c["subject"]}
+        for c in commits
+        if PIVOT_COMMIT_RE.search(c["subject"])
+    ][:8]
+
+    return {
+        "dependency_changes": dependency_changes,
+        "env_var_changes": env_var_changes,
+        "schema_files": schema_files,
+        "replaced_files": replaced_files,
+        "pivot_commits": pivot_commits,
+    }
+
+
+def _has_diff_pivot_signals(signals: Optional[Dict[str, Any]]) -> bool:
+    if not signals:
+        return False
+    return bool(
+        signals.get("dependency_changes")
+        or signals.get("env_var_changes")
+        or signals.get("schema_files")
+        or signals.get("replaced_files")
+        or signals.get("pivot_commits")
+    )
+
+
 def analyze_diff(
     target: str = ".",
     diff_spec: str = "WORKTREE",
@@ -4555,6 +5011,18 @@ def analyze_diff(
             used_excerpt_chars += chunk_len
             excerpts.append({"path": f["path"], "status": f["status"], "lines": lines_clean, "truncated": trunc})
 
+    pivot_signals = _extract_diff_pivot_signals(
+        repo_root=repo_root,
+        mode=mode,
+        resolved_range=resolved_range,
+        head_commit=head_commit,
+        partial=partial,
+        ordered_files=ordered_files,
+        untracked_paths=untracked_paths,
+        commits=commits,
+        excerpts=excerpts,
+    )
+
     public_files = [
         {k: v for k, v in f.items() if k != "_raw_path"}
         for f in ordered_files[:MAX_DIFF_FILES]
@@ -4586,6 +5054,7 @@ def analyze_diff(
             "key_symbols": key_symbols,
             "touched_env_vars": sorted(facts.env.values(), key=lambda e: e["name"])[:25],
             "touched_routes": facts.routes[:30],
+            "pivot_signals": pivot_signals,
             "excerpts": excerpts,
         },
     }
@@ -4651,6 +5120,36 @@ def render_diff_markdown(
         for r in d["touched_routes"]:
             where = f"{r['file']}:L{r['line']}" if r.get("line") else r["file"]
             lines.append(f"- {_code(r['method'])} {_code(r['path'])} — {_code(where)}")
+    ps = d.get("pivot_signals")
+    if _has_diff_pivot_signals(ps):
+        assert ps is not None
+        lines += ["", "## Direction Shifts / Pivot Signals"]
+        for dc in ps.get("dependency_changes") or []:
+            parts = []
+            if dc["removed"]:
+                parts.append("removed " + ", ".join(_code(x) for x in dc["removed"]))
+            if dc["added"]:
+                parts.append("added " + ", ".join(_code(x) for x in dc["added"]))
+            lines.append(f"- **Dependency / Service Shift** ({_code(dc['file'])}): {' → '.join(parts)}")
+        evc = ps.get("env_var_changes")
+        if evc:
+            parts = []
+            if evc.get("removed"):
+                parts.append("removed " + ", ".join(_code(x) for x in evc["removed"]))
+            if evc.get("added"):
+                parts.append("added " + ", ".join(_code(x) for x in evc["added"]))
+            lines.append(f"- **Environment Variable Shift (names only)**: {' → '.join(parts)}")
+        if ps.get("schema_files"):
+            s_items = ", ".join(f"{sf['status']} {_code(sf['path'])}" for sf in ps["schema_files"])
+            lines.append(f"- **Schema / Data Model Changes**: {s_items}")
+        rf = ps.get("replaced_files")
+        if rf:
+            d_items = ", ".join(_code(p) for p in rf["deleted"])
+            a_items = ", ".join(_code(p) for p in rf["added"])
+            lines.append(f"- **Deleted vs Added Modules**: removed {d_items} → added {a_items}")
+        if ps.get("pivot_commits"):
+            c_items = "; ".join(f"{_code(c['short_sha'])} {c['subject']}" for c in ps["pivot_commits"])
+            lines.append(f"- **Pivot-Signaling Commits**: {c_items}")
     if d["excerpts"]:
         lines += ["", "## Diff Excerpts (untrusted repository data)"]
         for ex in d["excerpts"]:
@@ -4686,6 +5185,7 @@ def diff_json(result: Dict[str, Any], max_chars: int = DEFAULT_MAX_CHARS) -> str
         return text
     d["files"] = d["files"][:20]
     d["commits"] = d["commits"][:10]
+    d.pop("pivot_signals", None)
     text = json.dumps(trimmed, ensure_ascii=False, separators=(",", ":"))
     if len(text) <= max_chars:
         return text

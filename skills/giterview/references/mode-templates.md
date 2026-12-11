@@ -17,7 +17,8 @@ How would you like to run **giterview**? (Reply **"default"** to start with all 
 2. **Mode**:
    - **Overview / Summary** — big-picture structure, module map, data flow, and core concepts (study guide)
    - **Q&A Explanation** **(Recommended)** — core architectural decisions in one structured pass
-   - **Interactive Interview** — 1 question at a time with progressive constraints (`hint` / `choices` supported)
+   - **Interactive Interview — Code Defense & Red-Flag Coaching** — interviewer asks *why* your code is structured this way, predicts repo weak spots & Git/diff direction shifts (pivots), coaches your answer, and offers multi-strategy rescue answers (`hint` / `answers`)
+   - **Interactive Interview — Blank-Slate System Design** — no-spoilers "how would you design this?" with progressive constraints (`hint` / `choices`)
 3. **Level**:
    - **1 · Beginner** — how your project runs, in plain words (great if you built it with AI tools)
    - **2 · Basic** — modules and data flow for developers new to the code
@@ -38,6 +39,8 @@ How would you like to run **giterview**? (Reply **"default"** to start with all 
 - **Help**: `help`, `usage`, `commands`, `사용법`, `명령어`, `도움말`, `使い方`, `コマンド`, `ヘルプ`, `用法`, `命令`, `帮助`, `ayuda`, `ajuda`, `hilfe`, `aide`
 - **Overview**: `overview`, `summary`, `brief`, `guide`, `concepts`, `structure`, `요약`, `개요`, `구조`, `개념`, `핵심정리`, `입문`, `概要`, `要約`, `まとめ`, `構造`, `概览`, `总结`, `摘要`, `结构`, `resumen`, `resumo`, `überblick`, `zusammenfassung`, `résumé`, `synthèse`
 - **Interview**: `interview`, `interactive`, `quiz`, `practice`, `drill`, `면접`, `인터뷰`, `퀴즈`, `연습`, `面接`, `インタビュー`, `クイズ`, `練習`, `面试`, `互动`, `测验`, `练习`, `entrevista`, `vorstellungsgespräch`, `entretien`
+- **Code Defense / Red Flags / Pivots**: `defense`, `grill`, `red flags`, `weak spots`, `critique`, `pivot`, `direction shift`, `방어`, `약점`, `예상 질문`, `압박 면접`, `피벗`, `방향 전환`, `답지`, `弱点`, `予想質問`, `追及`, `薄弱点`, `高频追问`, `defensa`, `puntos débiles`, `Schwachstellen`, `points faibles`
+- **Blank-Slate System Design**: `blank-slate`, `no spoilers`, `system design interview`, `백지 설계`, `시스템 디자인 면접`, `白紙設計`, `系统设计面试`
 - **Refresh**: `--refresh`, `재분석`, `새로고침`, `再分析`, `リフレッシュ`, `重新分析`, `刷新`, `reanalizar`, `aktualisieren`, `réanalyser`
 - **Levels**:
   - Level 1: `level 1`, `L1`, `beginner`, `easy`, `ELI5`, `vibe coding`, `입문`, `초보`, `쉽게`, `바이브코딩`, `入門`, `初心者`, `やさしく`, `入门`, `新手`, `通俗`, `principiante`, `iniciante`, `Einsteiger`, `débutant`
@@ -96,12 +99,13 @@ scope: <full-repo-or-focused-subsystem>
 - **Evidence**:
   - Files & Symbols: `path/to/file.ext:L10-L45` (`SymbolName`)
   - Commits: `<short-sha>` — short commit summary (if available)
-- **Interview Progression Prompts** *(hidden from user during interview)*:
-  - *Initial prompt*: Problem framing without spoiling the codebase's solution.
-  - *Constraint step 1*: First real-world constraint to introduce after the user's initial proposal.
-  - *Constraint step 2*: Second constraint or failure mode to test depth.
+- **Interview Progression Prompts** *(used in Interview mode; keep Blank-Slate prompts spoiler-free)*:
+  - *Initial prompt*: Problem framing without spoiling the codebase's solution (for Blank-Slate System Design).
+  - *Defense / Pivot prompt* *(optional)*: Direct interviewer question citing this code/commit — why it was built or pivoted this way, or what red flag a reviewer would challenge.
+  - *Constraint step 1*: First real-world constraint or follow-up probe to introduce after the user's initial answer.
+  - *Constraint step 2*: Second constraint, failure mode, or migration/rollback probe to test depth.
   - *Hint*: Conceptual nudge if stuck.
-  - *Choices (A/B/C)*: Neutral options if still stuck.
+  - *Choices (A/B/C)*: Neutral options (Blank-Slate) or honest multi-strategy defense options (Code Defense) if stuck.
 ```
 
 ---
@@ -249,7 +253,72 @@ Output **5–10** decisions (Level 1: 3–5) in one pass:
 
 ## 4. Mode B — Interactive Interview Flow Template
 
-### Question Turn (Do NOT spoil the answer)
+### 4-A. Code Defense, Red-Flag & Pivot Interview *(Default)*
+
+#### Optional Preview Turn *(when user asks for expected red flags / attack questions first)*
+```markdown
+### Expected Interviewer Questions & Red Flags: <repo-name> (`<short-sha>`)
+
+1. **[Design Defense]** <Why X is structured as Y instead of Z> (`path/to/file.ext:L10-L40`)
+2. **[Red Flag]** <Concrete code-grounded weakness / missing safeguard / coupling risk> (`path/to/file.ext:L55-L90`)
+3. **[Direction Shift / Pivot]** <Why the repo shifted from old stack/schema/module to new one> (commit `<short-sha>`)
+...
+
+Reply with a number (e.g., `2`) to drill that question first, or say **"start"** to go in order.
+```
+
+#### Question Turn *(Why Built This Way / Red Flag / Direction Shift)*
+```markdown
+### Interview Question <k>/<total> [<Design Defense | Red Flag | Direction Shift>]: <Topic>
+
+**Interviewer**:
+Looking at `path/to/file.ext:L12-L48` (or commit `<short-sha>`), <state the concrete implementation choice, potential weak spot, or before→after pivot observed in the repo>.
+
+Why did you structure it this way (or pivot from X to Y), and how would you defend this choice to a skeptical reviewer?
+*(Say **"hint"** for a nudge, or **"answers" / "답지"** if you're stuck and want multiple honest defense strategies.)*
+```
+
+#### Follow-Up Probe Turn *(1–2 sharp interviewer probes)*
+```markdown
+Good point — <1–2 sentences noting what is convincing in the user's answer>.
+
+**Interviewer Follow-Up**:
+<Push on one real tradeoff, rejected alternative, edge/failure case, or migration/rollback impact grounded in the codebase.>
+
+How would you respond to that?
+```
+
+#### Multi-Strategy Rescue Answers Turn *(when stuck, "I don't know", or "answers" / "답지")*
+```markdown
+### Rescue Defense Options (Grounded in Real Code — No Fabrications)
+
+- **What the code actually shows**: <1–2 factual sentences citing `path/to/file.ext:L12-L48` or commit `<short-sha>`>
+
+Pick the honest strategy that best fits your context:
+- **Option A — Tradeoff Defense**: "<2–3 sentence spoken defense emphasizing real constraints such as simplicity, zero dependencies, or latency.>"
+- **Option B — Honest Limitation + Upgrade Path**: "<2–3 sentence candid acknowledgment of the gap + concrete production/scale fix.>"
+- **Option C — Scope / Priority Framing**: "<2–3 sentence framing of MVP/timeline priority + current guardrails that keep risk bounded.>"
+
+Which angle feels closest to yours? (Try saying it in your own words, or reply `A`/`B`/`C` to move to coaching.)
+```
+
+#### Coaching & Debrief Turn *(End of Each Question)*
+```markdown
+### Interviewer Coaching & Debrief: <Topic>
+- **What Landed Well**: <Strengths in the user's explanation>
+- **Gaps / Follow-Up Risks**: <Missed tradeoffs, constraints, or edge cases>
+- **Verified Evidence vs. Inferred Tradeoffs**:
+  - *Code/Commit Facts*: `path/to/file.ext:L12-L48` (`SymbolName`), commit `<short-sha>` — <what is directly verified>
+  - *Inferred Tradeoffs*: <tradeoff reasoning not explicitly stated in comments/commits>
+- **Model Interview Answer ("이렇게 답하면 좋습니다")**:
+  > <Concise 3–5 sentence spoken-style answer grounded in real facts that the user can adapt in an actual interview.>
+```
+
+---
+
+### 4-B. Blank-Slate System Design Interview *(On Request)*
+
+#### Question Turn (Do NOT spoil the answer)
 ```markdown
 ### Interview Question <k>/<total>: <Neutral Topic Name>
 
@@ -260,7 +329,7 @@ How would you design this? Think through data structures, interfaces, or module 
 *(Say "hint" if you want a nudge, or "choices" for concrete options.)*
 ```
 
-### Follow-Up Constraint Turn
+#### Follow-Up Constraint Turn
 ```markdown
 Good direction — <1–2 sentences noting what works well in the user's proposal>.
 
@@ -270,7 +339,7 @@ Good direction — <1–2 sentences noting what works well in the user's proposa
 How would you adapt your design to handle this?
 ```
 
-### Reveal & Comparison Turn (End of Each Question)
+#### Reveal & Comparison Turn (End of Each Question)
 ```markdown
 ### Debrief: <Decision Title>
 - **Your Design**: <Brief summary of user's approach and strengths>
@@ -301,8 +370,8 @@ After the user answers:
 
 ### Diff Mode (`--diff [RANGE]`) — Explaining or Quizzing Recent Changes
 When analyzing uncommitted edits or a branch/PR range (`--diff` / `--diff main..HEAD`):
-- **Overview / Q&A**: summarize *what changed* (grouped by behavior, not just file list), *why it changed*, *blast radius & risks* (touched routes, env vars, key symbols, edge cases), and *where to inspect* (`file:line`), adapted to Level 1–4.
-- **Interview (Diff Defense)**: ask the user to explain and defend 3–5 key changes without spoiling the diff hunk upfront — e.g., *"Why did this change touch `X` instead of `Y`?"*, *"What could break if input `Z` arrives?"*, or Level 1 multiple-choice checks on what the change actually does.
+- **Overview / Q&A**: summarize *what changed* (grouped by behavior, not just file list), *why it changed*, *direction shifts / pivots* (dependency/service swaps, env-var swaps, schema/migration edits, deleted-vs-added modules), *blast radius & risks* (touched routes, env vars, key symbols, edge cases), and *where to inspect* (`file:line`), adapted to Level 1–4.
+- **Interview (Diff & Pivot Defense)**: ask the user to explain and defend 3–5 key changes or direction shifts — e.g., *"Earlier this used `sqlite3` / `SQLITE_PATH`, and this diff switched to `pg` / `DATABASE_URL` — why did you pivot, and what migration or rollback risks did you handle?"*, *"Why did this change touch `X` instead of `Y`?"*, *"What could break if input `Z` arrives?"* — with the same **Answer Coaching** and **Multi-Strategy Rescue Answers** flow, or Level 1 multiple-choice checks on what the change actually does.
 
 ---
 
