@@ -299,6 +299,10 @@ Pick the honest strategy that best fits your context:
 - **Option B — Honest Limitation + Upgrade Path**: "<2–3 sentence candid acknowledgment of the gap + concrete production/scale fix.>"
 - **Option C — Scope / Priority Framing**: "<2–3 sentence framing of MVP/timeline priority + current guardrails that keep risk bounded.>"
 
+**Key Terms Used Above** *(omit if no jargon; 1–2 plain lines per technical term so you can defend follow-ups)*:
+- **`<Term 1>`**: <1–2 plain sentences explaining what it means and why it matters here.>
+- **`<Term 2>`**: <1–2 plain sentences.>
+
 Which angle feels closest to yours? (Try saying it in your own words, or reply `A`/`B`/`C` to move to coaching.)
 ```
 

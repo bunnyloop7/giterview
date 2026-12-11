@@ -119,6 +119,7 @@ Coach through **3–5** high-value decisions, red flags, or direction shifts fro
        - **Option A — Tradeoff Defense**: defend via concrete constraints (simplicity, portability, zero deps, speed).
        - **Option B — Honest Limitation + Upgrade Path**: acknowledge the gap candidly and state a concrete fix for production/scale.
        - **Option C — Scope / Priority Framing**: explain why it was intentionally deferred for MVP/timeline and what safeguards exist today.
+     - Whenever any option uses technical terms (e.g., `mtime`, hash, optimistic lock, rebuildable cache, idempotency), include a compact **Key Terms** block right below the options (1–2 plain lines per term) so the user actually understands every term before using it in an interview.
      - Invite the user to pick one and optionally practice restating it in their own words.
   4. **Answer Coaching & Debrief**: give structured interviewer feedback — *What landed well*, *Missed points & risks* (explicitly distinguishing **code-verified facts** from **inferred tradeoffs**), a concise 3–5 sentence **Model Interview Answer** ready to adapt aloud, and exact `file:line` / commit citations. At session end, append strengths, `Mastered` vs `Needs Review`, and missed points to `.giterview/log.md`.
 - **Blank-Slate System Design Flow (On Request)**:
