@@ -68,7 +68,7 @@ Export any citation-verified map to a self-contained, zero-token `.giterview/tou
 | **Grounding** | Often skims README and guesses | Extracts Git history, multi-language import graphs, hubs/orchestrators, entrypoints, run commands, routes, and env var names; cites `file:line`, symbol, and commit SHA — and checks the cached map's citations against the repository (`--verify-map`) |
 | **Token Cost** | Re-reads files every session | Builds `<repo>/.giterview/map.md` once per `HEAD` commit (one map per topic) and reuses it across modes and levels |
 | **Beginner Friendly** | Answers in jargon you may not know | Level 1 walks through how *your* project starts, its parts, the settings it needs, and where to change things — in plain words, with `file:line` for every step |
-| **Active Retention** | Passive summary you forget in 5 minutes | Interactive Interview mode hides the answer, escalates constraints turn-by-turn, and compares your design against the real code |
+| **Active Retention** | Passive summary you forget in 5 minutes | Interactive Interview mode drills **Code Defense, Red-Flag & Pivot questions** (*"Why is it built this way? Why did you switch from X to Y?"*) with interviewer answer coaching and multi-strategy rescue answers — plus Blank-Slate System Design mode |
 | **Repo Safety** | May run scripts or leave scratch files | Never runs repository code, hooks, or Git-config-defined programs; leaves tracked files untouched (writes only `.giterview/`, registered in `.git/info/exclude`); blocks symlink escapes; treats repository text as untrusted data — see [Security Model](#security-model) |
 
 ---
@@ -93,32 +93,34 @@ Outputs **5–10 core architectural decisions** in a single structured pass:
 - **Evidence**: `skills/giterview/scripts/analyze_repo.py:L696-L704` (`is_partial_clone`), `L1148-L1348` (`extract_git_history`), commit `67c17a1`
 ```
 
-### 3. Interactive Interview Mode
-Reuses the exact same `map.md` without spoiling the repository's answer:
+### 3. Interactive Interview Mode *(Code Defense & Red-Flag Coaching + Blank-Slate System Design)*
+Reuses the exact same `map.md` (and Git/diff pivot signals) to prepare you for real technical interviews:
+
+- **Code Defense, Red-Flag & Pivot Coaching *(default)***: Acts like a skeptical hiring interviewer who just inspected your repo — asking *why* a module is structured this way (`file:line`), predicting code-grounded weak spots/red flags, and probing Git/diff direction shifts (e.g., switching DBs, schemas, dependencies, or services). After each reply, it coaches your answer with verified evidence vs. inferred tradeoffs plus a ready-to-adapt **Model Interview Answer**. If you get stuck, ask for **`hint`** or **`answers`** for **2–3 honest defense strategies** (Tradeoff Defense / Honest Limitation + Upgrade Path / Scope Framing).
+- **Blank-Slate System Design *(on request)***: Hides the codebase's solution, escalates real constraints turn-by-turn, and compares your design against the actual code:
 
 ```markdown
-### Interview Question 1/4: Local Cache Without Polluting Target Repos
-Scenario: Your analysis tool writes a reusable `map.md` and `log.md` inside any Git repo
-a user inspects—including repos they don't own. How would you store these files so `git status`
-stays completely clean without modifying `.gitignore`?
+### Interview Question 1/4 [Code Defense]: Local Cache Without Polluting Target Repos
+Interviewer: Looking at `skills/giterview/scripts/analyze_repo.py` (`ensure_git_exclude`),
+you write `.giterview/` into `.git/info/exclude` instead of adding it to `.gitignore` or storing
+caches under `/tmp`. Why did you structure it this way, and what happens inside a `git worktree`?
 
-> User: Put them in `.giterview/` and add `.giterview/` to `.git/info/exclude`.
+> User: Editing `.gitignore` would dirty tracked files in repos the user doesn't own, and
+> `git rev-parse --git-path info/exclude` resolves the right exclude path even in a worktree.
 
-Good call — keeping ignore rules repo-local avoids dirtying tracked files.
-New Constraint: The user runs your tool inside a `git worktree`, where `.git` is a file
-(`gitdir: ...`) instead of a directory. How would you locate the exclude file reliably?
-
-> User: Ask Git itself via `git rev-parse --git-path info/exclude`.
-
-### Debrief
-- Matches actual implementation: `ensure_git_exclude()` in `skills/giterview/scripts/analyze_repo.py`
-- Bonus edge case handled in code: idempotent deduplication + trailing newline guard.
+### Interviewer Coaching & Debrief
+- What Landed Well: Clear reasoning on tracked-file cleanliness and worktree path resolution.
+- Gaps / Follow-Up Risks: Mention idempotent deduplication and symlink refusal (`safe_to_write`).
+- Verified Evidence: `ensure_git_exclude()` in `skills/giterview/scripts/analyze_repo.py`
+- Model Interview Answer: "We keep `.giterview/` repo-local for fast reuse without touching
+  tracked `.gitignore` files, locate the exclude file via `git rev-parse --git-path info/exclude`
+  so worktrees work, and refuse writes if `.giterview/` is a symlink or contains tracked files."
 ```
 
-*(If you get stuck at any step, ask for a **hint** first, then neutral **A/B/C choices**.)*
+*(Say **`hint`** for a nudge, **`answers`** for multi-strategy defense options, or ask for **`red flags`** first to preview likely interviewer criticisms. Prefer no-spoilers design practice? Ask for **blank-slate system design** mode.)*
 
-### Plus: Diff Mode (`--diff`) & Offline HTML Tour (`--export-html`)
-- **Diff / PR Mode (`--diff`)**: Explain or drill strictly on uncommitted working-tree changes (`giterview --diff`) or a branch/PR commit range (`giterview interview --diff main..HEAD`) without overwriting `.giterview/map.md`.
+### Plus: Diff & Pivot Mode (`--diff`) & Offline HTML Tour (`--export-html`)
+- **Diff / PR & Pivot Mode (`--diff`)**: Explain or drill strictly on uncommitted working-tree changes (`giterview --diff`) or a branch/PR commit range (`giterview interview --diff main..HEAD`) — automatically flagging **Direction Shifts / Pivot Signals** (dependency/service swaps, env-var swaps, DB schema/migration edits, deleted-vs-added modules, and pivot commits) without overwriting `.giterview/map.md`.
 - **Offline HTML Tour (`--export-html`)**: Deterministically render any verified `.giterview/map.md` into `.giterview/tour.html`—complete with Overview/How It Runs, an inline SVG module diagram, Level 1–4 searchable Q&A cards, and interactive interview flashcards (zero external CDNs, zero LLM tokens, `default-src 'none'` CSP).
 
 ---
@@ -160,7 +162,7 @@ flowchart LR
 ## Key Design Highlights
 
 - **Shared Architecture Cache & Session Continuity**: Stores `<repo>/.giterview/map.md` (keyed by `HEAD` commit), one `map.<topic>.md` per focused topic (`--scope`), and `<repo>/.giterview/log.md` (append-only session log). Fast `--check-cache-only` exits immediately on cache hits (reused only while citations still verify); when `log.md` exists, subsequent interviews resume uncovered decisions or re-drill previously missed constraints, with optional **Project Defense** and **Security & Operations** lenses.
-- **Diff & PR Mode (`--diff`)**: Explains or quizzes you specifically on uncommitted working-tree edits (`--diff`) or any branch/PR commit range (`--diff main..HEAD`, `--diff HEAD~3..HEAD`) — extracting changed files, commits, impacted symbols, touched routes/env vars, and sanitized diff excerpts without overwriting `.giterview/map.md` or opening sensitive files.
+- **Diff, PR & Pivot Detection (`--diff` & History Pivots)**: Explains or quizzes you specifically on uncommitted working-tree edits (`--diff`), any branch/PR commit range (`--diff main..HEAD`, `--diff HEAD~3..HEAD`), or major historical pivots — automatically surfacing dependency/service swaps (e.g., SQLite → Postgres), env-var swaps, DB schema/migration shifts, and deleted-vs-added module replacements without overwriting `.giterview/map.md`, fetching partial-clone blobs, or opening sensitive files.
 - **Citation Verifier**: `--verify-map` checks the `path:Lstart-Lend` ranges, symbols, and commit SHAs cited in a written map (up to 400 citations) against the repository (file exists, range within the file, symbol inside the cited file, commit present) and exits `0` (PASS) or `3` (FAIL), so agents fix or drop unverifiable claims before presenting them.
 - **Offline Interactive HTML Tour (`--export-html`)**: Deterministically renders a verified `.giterview/map.md` into a self-contained `.giterview/tour.html` with Overview / How It Runs, an offline inline SVG module diagram, searchable Q&A cards with a Level 1–4 depth switcher, and interactive Interview flashcards (Constraint 1/2, Hint, Choices, Reveal, and progress bar) — zero LLM tokens, zero external CDNs, strict HTML escaping, and `default-src 'none'` CSP.
 - **How It Runs**: Lists the package manager, run commands from package scripts, Makefile, Procfile, Dockerfile, and compose files (secret-looking values masked, never executed), environment variable *names* with the line that reads each (values are never read), HTTP routes and pages (Express/Fastify/Hono, NestJS, FastAPI/Flask, Django, Go, Spring, ASP.NET, Laravel, Rails, Next.js), and sensitive file names such as `.env` (never opened).
@@ -270,8 +272,10 @@ Summarize this repository's architecture with giterview.
 # 2. Current repository — Q&A Explanation Mode (default)
 Use giterview on this repository.
 
-# 3. Interactive Interview Mode
+# 3. Interactive Interview Mode (Code Defense, Red-Flag & Pivot Coaching — or Blank-Slate System Design)
 Start a giterview interview on this repo.
+Predict interviewer red flags and weak spots on this repo with giterview.
+Start a giterview blank-slate system design interview on this repo.
 
 # 4. Local path or remote Git URL
 Use giterview to explain https://github.com/pallets/flask
@@ -393,6 +397,7 @@ giterview/
 │   ├── test_analyze_repo.py               # Unit & integration tests for analyze_repo.py
 │   ├── test_correctness.py                # History, partial-clone, parser, and git-failure regressions
 │   ├── test_diff_mode.py                  # Uncommitted diff & commit-range analysis regressions
+│   ├── test_pivot_signals.py              # History & diff direction-shift (pivot) detection & map/HTML checks
 │   ├── test_export_html.py                # Deterministic offline HTML tour & atomic export tests
 │   ├── test_run_facts.py                  # JS/TS alias resolution, run commands, routes, env names, symbols, diagram
 │   ├── test_verify_map.py                 # Map citation verifier and topic caches
