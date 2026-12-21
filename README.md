@@ -6,6 +6,8 @@
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](#key-design-highlights)
 [![Agents](https://img.shields.io/badge/agents-Antigravity%20%7C%20Claude%20%7C%20Codex%20%7C%20OpenCode%20%7C%20Grok-purple.svg)](#installation)
 
+You can support giterview's development on [Buy Me a Coffee](https://buymeacoffee.com/bunnyloop).
+
 ### Your AI wrote the code. Can you explain it?
 
 giterview turns any repository into a **mock interview about its real design**. Every question and answer is grounded in actual `file:line` references, symbols, and Git commits.
