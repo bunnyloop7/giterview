@@ -50,8 +50,6 @@ MARKER_NAME = ".giterview-version"
 _EXCLUDED_DIR_NAMES = frozenset({"__pycache__"})
 _EXCLUDED_FILE_SUFFIXES = (".pyc",)
 
-# Content digests of releases published before install markers existed. A copied install
-# whose files still match one of these is treated like a marked, unmodified install.
 LEGACY_RELEASE_DIGESTS: Dict[str, str] = {
     "sha256:118beea60e52b50e59332555ec52a04e94a67f2068b47e02d4f707a51fb9080b": "0.1.0",
 }
@@ -83,7 +81,6 @@ def _is_link_or_junction(path: pathlib.Path) -> bool:
                 pass
         try:
             st = os.lstat(path)
-            # FILE_ATTRIBUTE_REPARSE_POINT (0x0400) detects Windows Junctions (including broken ones)
             return bool(getattr(st, "st_file_attributes", 0) & 0x0400)
         except OSError:
             return False
@@ -98,7 +95,7 @@ def _create_junction(source: pathlib.Path, dest: pathlib.Path) -> bool:
     cmd.exe from the current directory.
     """
     try:
-        import _winapi  # CPython on Windows
+        import _winapi
 
         _winapi.CreateJunction(str(source), str(dest))
         return True
@@ -226,7 +223,6 @@ def install_to_target(
     upgrade_from: Optional[str] = None
 
     if _path_present(dest):
-        # Check if already pointing to the exact same source (and not broken)
         if _is_link_or_junction(dest) and dest.exists():
             try:
                 if dest.resolve() == source.resolve() and not copy_mode:
@@ -264,7 +260,6 @@ def install_to_target(
     if os.name == "nt":
         if _create_junction(source, dest):
             return f"{upgraded}linked (junction): {dest} -> {source}"
-        # Fallback to copy if junction fails (e.g. cross-filesystem UNC path)
         _copy_skill(source, dest, version)
         return f"{upgraded}copied (junction fallback): {dest}"
 

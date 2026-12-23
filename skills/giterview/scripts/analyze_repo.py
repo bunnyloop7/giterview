@@ -38,11 +38,10 @@ import xml.etree.ElementTree as ET
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 try:
-    import tomllib  # Python 3.11+ stdlib
+    import tomllib
 except ImportError:  # pragma: no cover
     tomllib = None  # type: ignore[assignment]
 
-# Ensure UTF-8 stdout/stderr on Windows PowerShell and non-UTF-8 locales.
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
         try:
@@ -51,36 +50,22 @@ for _stream in (sys.stdout, sys.stderr):
             pass
 
 MAX_READ_BYTES = 256 * 1024
-# Import graph, env-var, and route extraction read each source file up to this size.
 GRAPH_READ_BYTES = 512 * 1024
-# Cached maps (.giterview/map*.md) are read up to this size for both cache inspection and verification.
 MAP_MAX_BYTES = 512 * 1024
-# Stack size of the thread that runs ast.parse() (see _python_import_statements).
 PARSE_STACK_BYTES = 64 * 1024 * 1024
 DEFAULT_MAX_CHARS = 24000
 DEFAULT_MAX_FILES = 2000
 GIT_TIMEOUT_SECONDS = 120
-# Wall-clock budget for the file-system phases (walk, file reads, parsing). Kept well under the
-# two-minute command timeout many coding agents use, so a huge repository yields partial results
-# instead of no output at all. Each Git command keeps its own GIT_TIMEOUT_SECONDS limit.
 DEFAULT_TIME_BUDGET_SECONDS = 60
 
-# Passed as `-c` to every git invocation. Each entry stops the target repository's own
-# configuration (for example a hostile .git/config shipped inside an archive) from making
-# a read-only command run programs.
 GIT_HARDENING_CONFIG: Tuple[str, ...] = (
     f"core.hooksPath={os.devnull}",
     "core.fsmonitor=false",
     "core.symlinks=false",
     "protocol.ext.allow=never",
-    # Otherwise `git log` on a signed commit runs gpg.program / gpg.ssh.program from config.
     "log.showSignature=false",
 )
 
-# GIT_ALLOW_PROTOCOL value for local-only git calls. When the variable is set, Git permits
-# only the listed transports and ignores protocol.<name>.allow from every config file, so no
-# transport can start -- including a lazy promisor fetch that would run a configured
-# remote.<name>.uploadpack or core.sshCommand. No real transport has this name.
 GIT_NO_NETWORK_PROTOCOLS = "giterview-no-network"
 
 IGNORED_DIRS: Set[str] = {
@@ -401,7 +386,6 @@ def _extract_manifest_dep_token(rel: str, line: str) -> Optional[str]:
         m = _COMPOSE_IMAGE_LINE_RE.match(line)
         if m:
             img = m.group(1).strip("'\"")
-            # Strip tag/digest only if empty? Keep image:tag redacted of any credentials.
             img = sanitize_text(redact_secrets(img), 80)
             if img and img not in _COMPOSE_SERVICE_SKIP:
                 return f"image:{img}"
@@ -413,22 +397,14 @@ GIT_URL_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Invisible Unicode bidi controls (ALM, LRM, RLM, LRE..RLO, LRI..PDI) that reorder displayed text.
 BIDI_CONTROL_CHARS = "".join(
     chr(c) for c in (0x061C, 0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A))
 )
-# Removed from untrusted text: C0/C1 controls and bidi controls. Tab, newline, CR, and NEL are kept
-# here because sanitize_text() collapses all whitespace into single spaces.
 CONTROL_CHAR_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x84\x86-\x9f" + BIDI_CONTROL_CHARS + "]")
 
-# Characters that could break Markdown structure, forge the untrusted-data markers, or visually
-# reorder text when a repository-controlled file name is printed: C0/C1 controls (including
-# newlines), Unicode line/paragraph separators, bidi controls, and backticks.
 UNSAFE_PATH_CHAR_RE = re.compile(r"[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069`]")
 
-# `scheme://userinfo@` inside URLs or free text (git error messages echo URLs).
 URL_USERINFO_RE = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/\s@]+@")
-# Query strings of URLs in free text (for example ?token=... or signed-URL parameters).
 URL_QUERY_RE = re.compile(r"""(?i)\b([a-z][a-z0-9+.-]*://[^\s?#'"<>]*)[?][^\s#'"<>]+""")
 
 COMMIT_REF_RE = re.compile(r"^[0-9a-fA-F]{4,64}$")
@@ -484,7 +460,6 @@ def sanitize_text(text: str, max_len: int = 160) -> str:
     """Clean untrusted repository text (commit subjects, headings, names)."""
     cleaned = CONTROL_CHAR_RE.sub("", text)
     cleaned = " ".join(cleaned.split())
-    # Neutralize accidental triple-backtick breakout in markdown summaries.
     cleaned = cleaned.replace("```", "` ` `")
     if len(cleaned) > max_len:
         return cleaned[: max_len - 3].rstrip() + "..."
@@ -524,20 +499,16 @@ def redact_url(url: Optional[str]) -> Optional[str]:
     return urllib.parse.urlunsplit((parts.scheme, netloc, parts.path, query, parts.fragment))
 
 
-# A value: a quoted string (an unterminated quote runs to the end) or one shell word.
 _SECRET_VALUE = r"(\"[^\"]*(?:\"|$)|'[^']*(?:'|$)|[^\s;&|]+)"
 _SECRET_FLAG_RE = re.compile(
     r"(?i)(--?[\w-]*(?:token|secret|passw(?:or)?d|pwd|api[_-]?key|access[_-]?key|private[_-]?key)[\w-]*)"
     r"(=|\s+)" + _SECRET_VALUE
 )
-# The name may be the bare keyword (TOKEN=, API_KEY=) or carry a prefix (DB_PASSWORD=).
 _SECRET_ASSIGN_RE = re.compile(
     r"(?i)\b((?:[A-Za-z_][\w.-]*)?"
     r"(?:token|secret|passw(?:or)?d|pwd|api[_-]?key|access[_-]?key|private[_-]?key|credential)"
     r"[\w.-]*)\s*([=:])\s*" + _SECRET_VALUE
 )
-# Commands are shown at most 200 characters long; scanning a bounded prefix also keeps the
-# backtracking patterns above fast on hostile input (their cost grows with the square of the length).
 COMMAND_SCAN_CHARS = 400
 _TOKEN_LIKE_RE = re.compile(
     r"\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{8,}|\bsk-[A-Za-z0-9_-]{16,}|\bgh[pousr]_[A-Za-z0-9]{20,}"
@@ -702,7 +673,6 @@ def _is_link(path: pathlib.Path) -> bool:
         return False
     if stat.S_ISLNK(st.st_mode):
         return True
-    # 0x20000000 marks name-surrogate reparse tags (junctions, symlinks), not cloud placeholders.
     return bool(getattr(st, "st_reparse_tag", 0) & 0x20000000)
 
 
@@ -727,14 +697,12 @@ def run_git(
     cmd: List[str] = [git_exe]
     for item in GIT_HARDENING_CONFIG:
         cmd.extend(["-c", item])
-    # Print non-ASCII paths verbatim (not octal-escaped) so they match the work tree.
     cmd.extend(["-c", "core.quotePath=false"])
     if not network:
         cmd.extend(["-c", "protocol.allow=never"])
     cmd.extend(args)
     env = os.environ.copy()
     env.setdefault("GIT_TERMINAL_PROMPT", "0")
-    # Force English Git messages (e.g. --shortstat) while preserving UTF-8 character handling.
     lc_all = env.pop("LC_ALL", None)
     if lc_all:
         env["LC_CTYPE"] = lc_all
@@ -792,7 +760,6 @@ def _clone_into(clone_source: str, dest: pathlib.Path, display_url: Optional[str
         res = run_git(["clone", "--filter=blob:none", "--", clone_source, str(tmp_dest)], network=True)
         ok, error = res.returncode == 0, res.stderr
         if not ok and res.returncode not in (124, 127):
-            # Retry without a filter; a timed-out clone or a missing git would not fare better.
             _remove_tree(tmp_dest)
             fallback = run_git(["clone", "--", clone_source, str(tmp_dest)], network=True)
             ok, error = fallback.returncode == 0, fallback.stderr or error
@@ -806,7 +773,6 @@ def _clone_into(clone_source: str, dest: pathlib.Path, display_url: Optional[str
                 os.replace(tmp_dest, dest)
                 break
             except PermissionError:
-                # Windows refuses to rename a directory while a scanner still holds a new file open.
                 if os.name != "nt" or attempt == 4:
                     raise
                 time.sleep(0.2 * (attempt + 1))
@@ -1029,11 +995,8 @@ def read_text_safely(
         if repo_root is not None and not is_safe_repo_file(path, repo_root):
             return None
         st = path.stat()
-        # Only regular files: reading a FIFO (possible in an extracted archive) would block forever.
         if not stat.S_ISREG(st.st_mode) or st.st_size > max_bytes:
             return None
-        # O_NONBLOCK/O_NOFOLLOW (POSIX) keep a file swapped for a FIFO or link after the checks
-        # above from blocking or redirecting the read; fstat re-checks what was actually opened.
         flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0)
         fd = os.open(path, flags)
         with os.fdopen(fd, "rb") as fh:
@@ -1069,7 +1032,6 @@ def _cache_unsafe_reason(
     if is_git:
         tracked = run_git(["ls-files", "-z", "--", ".giterview"], cwd=repo_root)
         if tracked.returncode != 0:
-            # Fail closed: an index that cannot be read may still list a tracked cache file.
             return "Git could not check whether .giterview contains tracked files"
         if tracked.stdout.strip("\x00").strip():
             return ".giterview contains files tracked by Git (writing would modify the repository)"
@@ -1159,7 +1121,6 @@ def inspect_cache(
     }
     unsafe_reason = _cache_unsafe_reason(repo_root, cache_dir, (map_path, log_path), is_git)
     if unsafe_reason:
-        # Never reuse or point the agent at a cache it must not write to.
         info["safe_to_write"] = False
         info["unsafe_reason"] = unsafe_reason
         return info
@@ -1354,7 +1315,6 @@ def scan_repository(
                 timed_out = True
                 break
             full_path = cur_dir / fname
-            # Pure path arithmetic: os.walk only yields entries below repo_root.
             rel_path = full_path.relative_to(repo_root)
             rel_posix = rel_path.as_posix()
 
@@ -1363,7 +1323,7 @@ def scan_repository(
                 if len(sensitive_files) < 20:
                     sensitive_files.append(sanitize_path(rel_posix))
                 skipped_count += 1
-                continue  # listed by name only: never read, parsed, or shown in the tree
+                continue
 
             if is_ignored_file(rel_posix, fname):
                 skipped_count += 1
@@ -1374,7 +1334,6 @@ def scan_repository(
             ext = pathlib.Path(lower_name).suffix
             is_test = is_test_path(rel_posix)
 
-            # Test files use an independent budget so large test suites never starve src/.
             if is_test and ext in SOURCE_EXTENSIONS:
                 if len(test_files) >= max_test_files or _is_link(full_path):
                     skipped_count += 1
@@ -1389,8 +1348,6 @@ def scan_repository(
                 skipped_count += 1
                 continue
 
-            # The walk never enters linked directories, so only the file itself can be a link.
-            # (read_text_safely still re-checks containment before any read.)
             if _is_link(full_path):
                 skipped_count += 1
                 continue
@@ -1434,7 +1391,6 @@ def scan_repository(
             dirnames[:] = []
             break
         if core_kept >= max_files and depth >= 2 and dirnames:
-            # Budget full: the tree only needs directories down to depth 2, so stop descending.
             walk_pruned = True
             capped = True
             dirnames[:] = []
@@ -1588,8 +1544,6 @@ def extract_git_history(
 
     partial_fast = is_partial_clone(repo_root)
 
-    # Initial (oldest) commits (commit-only, zero blob fetches). Git applies --max-count before
-    # --reverse, so count the history and skip to its last five commits explicitly.
     initial_commits: List[Dict[str, str]] = []
     count_res = run_git(["rev-list", "--count", "HEAD"], cwd=repo_root)
     total_commits = int(count_res.stdout.strip()) if count_res.stdout.strip().isdigit() else 0
@@ -1617,8 +1571,6 @@ def extract_git_history(
     total_sampled = 0
 
     if partial_fast:
-        # Tree-only --name-only avoids downloading historical blobs from promisor remotes;
-        # --no-renames matters too, because rename detection compares blob contents.
         log_res = run_git(
             [
                 "log",
@@ -1716,7 +1668,6 @@ def extract_git_history(
         reverse=True,
     )[:10]
 
-    # Hot files across up to 400 recent non-merge commits (tree-only, zero blob fetches)
     hot_res = run_git(
         [
             "log",
@@ -1746,7 +1697,6 @@ def extract_git_history(
                 continue
             hot_counts[rel] += 1
 
-    # Filesystem checks only for the leading candidates (thousands of paths on large histories).
     hot_files: List[Dict[str, Any]] = []
     for rel, count in hot_counts.most_common():
         candidate = repo_root / rel
@@ -1755,8 +1705,6 @@ def extract_git_history(
             if len(hot_files) >= 15:
                 break
 
-    # Pivot / direction-shift commits across up to 300 recent non-merge commits (tree-only --name-status
-    # with --no-renames compares tree entries without fetching historical blobs on partial clones).
     oldest_sha = initial_commits[0]["sha"] if initial_commits else None
     pivot_commits = _extract_pivot_commits(repo_root, oldest_sha=oldest_sha)
 
@@ -1822,7 +1770,6 @@ def _extract_pivot_commits(
 
     scored: List[Tuple[int, int, Dict[str, Any]]] = []
     for idx, c in enumerate(parsed):
-        # Skip the very first commit of the repository when it only adds files (not a direction shift).
         if oldest_sha and c["sha"] == oldest_sha:
             if not any(st in {"M", "D"} for st, _ in c["entries"]):
                 continue
@@ -1904,7 +1851,7 @@ def _extract_pivot_commits(
         scored.append(
             (
                 score,
-                -idx,  # newer commits break ties first
+                -idx,
                 {
                     "sha": c["sha"],
                     "date": c["date"],
@@ -2076,7 +2023,6 @@ def extract_dependencies_and_manifest_entrypoints(
                                 pkg = m.group(1)
                                 if pkg.lower() != "python":
                                     add_dep("python", pkg, rel)
-                            # Only close list when ']' appears outside quotes (end of list).
                             no_quoted = re.sub(r'["\'][^"\']*["\']', "", stripped)
                             if "]" in no_quoted:
                                 in_deps_list = False
@@ -2190,7 +2136,6 @@ def extract_dependencies_and_manifest_entrypoints(
                 for m in re.finditer(r"find_package\s*\(\s*([A-Za-z0-9_+-]+)", text, re.IGNORECASE):
                     add_dep("cmake", m.group(1), rel)
         except Exception:
-            # One malformed or hostile manifest must not abort the whole analysis.
             failed.append(rel)
 
     if failed and notes is not None:
@@ -2212,7 +2157,7 @@ def detect_entrypoints(
 
     def add(path_str: str, reason: str) -> None:
         key = path_str
-        while key.startswith("./"):  # not lstrip("./"), which would also eat ".output/" -> "output/"
+        while key.startswith("./"):
             key = key[2:]
         if key not in seen and len(results) < 15:
             seen.add(key)
@@ -2295,7 +2240,7 @@ def _resolve_relative(base_rel: str, spec: str, lookup: Dict[str, str]) -> Optio
     base_dir = pathlib.PurePosixPath(base_rel).parent
     joined = posixpath.normpath((base_dir / spec).as_posix())
     if joined == ".." or joined.startswith(("../", "/")):
-        return None  # points outside the repository root
+        return None
     return _lookup_path(joined, lookup)
 
 
@@ -2308,7 +2253,6 @@ _STATEMENT_LIST_FIELDS: Tuple[str, ...] = ("body", "orelse", "finalbody", "handl
 
 def _parse_python_source(text: str) -> ast.Module:
     with warnings.catch_warnings():
-        # Target files may trigger SyntaxWarning/DeprecationWarning; they are not our output.
         warnings.simplefilter("ignore")
         return ast.parse(text)
 
@@ -2317,8 +2261,6 @@ def _extract_python_imports_in_thread(text: str) -> Optional[List[ImportStatemen
     try:
         tree = _parse_python_source(text)
         found: List[ImportStatement] = []
-        # Import statements can only appear in statement lists (module, def, class, if/for/while/
-        # try/with/match bodies), so expressions -- most of the tree -- are never visited.
         stack: List[Any] = list(tree.body)
         while stack:
             node = stack.pop()
@@ -2333,10 +2275,10 @@ def _extract_python_imports_in_thread(text: str) -> Optional[List[ImportStatemen
                         stack.extend(children)
         return found
     except (SyntaxError, ValueError, RecursionError, MemoryError):
-        return None  # invalid source, NUL bytes (ValueError before 3.12), or parser depth/size limits
+        return None
 
 
-SymbolEntry = Tuple[int, Optional[int], str, str]  # (line, end_line, kind, name)
+SymbolEntry = Tuple[int, Optional[int], str, str]
 
 
 def _extract_python_symbols_in_thread(text: str) -> Optional[List[SymbolEntry]]:
@@ -2403,7 +2345,7 @@ class _PythonAstWorker:
 
     def _call(self, func: Any, text: str) -> Any:
         if self._thread is None or not self._thread.is_alive():
-            return None  # stack size not adjustable here: use the regex scan rather than risk a crash
+            return None
         reply: "queue.Queue[Tuple[Any, Optional[Exception]]]" = queue.Queue(maxsize=1)
         self._tasks.put((func, text, reply))
         result, err = reply.get()
@@ -2461,8 +2403,6 @@ def _parse_python_imports(
             return lookup[slash]
         if f"src/{slash}" in lookup:
             return lookup[f"src/{slash}"]
-        # Sub-project Python roots (e.g., backend/app/main.py importing `app.core.config`):
-        # skip interior package dirs that have __init__.py so sibling modules are not misread as roots.
         for depth in range(len(pkg_parts), 0, -1):
             prefix = "/".join(pkg_parts[:depth])
             if f"{prefix}/__init__.py" in lookup:
@@ -2474,7 +2414,6 @@ def _parse_python_imports(
 
     statements = _python_import_statements(text, worker=ast_worker)
     if statements is None:
-        # Source that does not parse: fall back to a line-based import scan.
         for m in re.finditer(r"^\s*(?:from|import)\s+([A-Za-z0-9_.]+)", text, re.MULTILINE):
             hit = resolve_module(m.group(1), 0)
             if hit:
@@ -2504,7 +2443,6 @@ def _parse_python_imports(
 
 
 _JSTS_IMPORT_PATTERNS: Tuple[re.Pattern[str], ...] = (
-    # Linear-time patterns: no cross-line `.*?` backtracking on crafted JS/TS files.
     re.compile(r"""\bfrom\s+["']([^"'\r\n]+)["']"""),
     re.compile(r"""^\s*import\s+["']([^"'\r\n]+)["']""", re.MULTILINE),
     re.compile(r"""\brequire\s*\(\s*["']([^"'\r\n]+)["']\s*\)"""),
@@ -2527,8 +2465,6 @@ def _parse_jsts_imports(
             else:
                 hit = resolver.resolve(rel, spec) if resolver is not None else None
                 if hit is None and spec.startswith(("@/", "~/")):
-                    # Common alias conventions ("@/" = the app's src/), for configs that were not read:
-                    # try the importer's own directories first, deepest first, then the repository root.
                     stripped = spec[2:]
                     ancestors = rel.split("/")[:-1]
                     for depth in range(len(ancestors), -1, -1):
@@ -2668,7 +2604,7 @@ def collect_package_info(
         try:
             info = _package_info(repo_root, path)
         except Exception:
-            info = None  # a hostile manifest is skipped here (dependency extraction notes it)
+            info = None
         if info is not None:
             infos.append(info)
     return infos
@@ -2732,7 +2668,6 @@ class JsImportResolver:
     ) -> None:
         self.lookup = lookup
         self.configs = configs
-        # Deepest directories first, so the nearest config wins; the root ("") comes last.
         self.config_dirs = sorted(configs, key=lambda d: (-(d.count("/") + 1) if d else 0, d))
         self.packages: Dict[str, Dict[str, Any]] = {}
         for pkg in packages:
@@ -2820,11 +2755,11 @@ def build_js_resolver(
     for path in sorted(ts_config_paths, key=lambda p: (p.parent.as_posix(), _ts_config_rank(p.name))):
         config_dir = _repo_rel(repo_root, path.parent)
         if config_dir is None or config_dir in configs:
-            continue  # one config per directory: tsconfig.json first, then the variants
+            continue
         try:
             info = _load_ts_config(repo_root, path)
         except Exception:
-            info = None  # one hostile config must not abort the analysis
+            info = None
         if info and (info.get("paths") or info.get("base_url") is not None):
             configs[config_dir] = info
     named = [pkg for pkg in packages if pkg.get("name")]
@@ -3013,7 +2948,6 @@ def build_import_graph(
                 elif ext in {".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx"}:
                     targets = _parse_cpp_imports(text, rel, lookup)
             except Exception:
-                # One pathological source file must not abort the whole analysis.
                 failed.append(rel)
                 continue
 
@@ -3072,14 +3006,11 @@ class _LineIndex:
 
 _ENV_NAME = r"([A-Z_][A-Z0-9_]{1,63})"
 _ENV_ACCESS_PATTERNS: Tuple[re.Pattern[str], ...] = (
-    # process.env.<NAME>, import.meta.env.<NAME>, Bun.env.<NAME>
     re.compile(r"(?<![\w$])(?:process\.env|import\.meta\.env|Bun\.env)\." + _ENV_NAME + r"\b"),
-    # process.env["X"], os.environ["X"], ENV["X"] (Ruby), $_ENV["X"] (PHP), environment["X"] (Swift/Dart)
     re.compile(
         r"""(?<![\w$])(?:process\.env|import\.meta\.env|os\.environ|environ|ENV|\$_ENV|\$_SERVER|environment)"""
         r"""\[\s*["']""" + _ENV_NAME + r"""["']\s*\]"""
     ),
-    # os.getenv("X"), os.Getenv("X"), System.getenv("X"), env::var("X"), Deno.env.get("X"), env("X") ...
     re.compile(
         r"""(?<![\w$])(?:os\.getenv|os\.environ\.get|environ\.get|os\.Getenv|os\.LookupEnv|System\.getenv|"""
         r"""System\.get_env|Environment\.GetEnvironmentVariable|env::var_os|env::var|Deno\.env\.get|ENV\.fetch|"""
@@ -3150,7 +3081,6 @@ class SourceFacts:
         if ext not in {".sh", ".ps1", ".sql"} and ("env" in text or "Env" in text or "ENV" in text):
             self._observe_env(rel, text, index)
         if len(self.routes) < self.MAX_ROUTES:
-            # No "/" pre-filter: Nest (@Get(':id')) and Rails (resources :users) routes need none.
             self._observe_routes(rel, ext, text, index)
 
     def _observe_env(self, rel: str, text: str, index: _LineIndex) -> None:
@@ -3159,7 +3089,7 @@ class SourceFacts:
             for m in pat.finditer(text):
                 name = m.group(1)
                 if name in _SYSTEM_ENV_NAMES:
-                    continue  # set by the OS or shell, not project configuration
+                    continue
                 entry = self.env.get(name)
                 if entry is None:
                     if len(self.env) >= self.MAX_ENV_NAMES:
@@ -3422,7 +3352,7 @@ def extract_run_info(
         try:
             _add_run_config_commands(rel, path, repo_root, add)
         except Exception:
-            continue  # one malformed file must not abort the analysis
+            continue
 
     template_names: Dict[str, Tuple[str, int]] = {}
     for path in env_template_paths[:10]:
@@ -4308,8 +4238,6 @@ def enforce_json_max_chars(report: Dict[str, Any], max_chars: int) -> str:
         if isinstance(meta_part.get("languages"), list):
             meta_part["languages"] = meta_part["languages"][:3]
 
-    # Smallest-value-first reductions; the facts an agent needs to start (meta, entrypoints,
-    # hubs, sensitive file names) go last.
     analysis_notes = [note for note in report.get("truncation", []) if isinstance(note, str)][:3]
 
     def collapse_truncation_notes() -> None:
@@ -4389,7 +4317,6 @@ def show_commit(
     partial = is_partial_clone(repo_root)
     diff_args = ["show", "-m", "--first-parent", "--no-color", "--no-textconv", "--no-ext-diff", "--format="]
     if partial:
-        # Tree-only listing: numstat/rename detection would need historical blobs.
         diff_args += ["--no-renames", "--name-status"]
     else:
         diff_args += ["--numstat"]
@@ -4514,7 +4441,7 @@ def commit_json(result: Dict[str, Any], max_chars: int) -> str:
             meta["repo_root"] = "..." + root[-77:]
 
     reductions = (
-        lambda: None,  # compact separators only
+        lambda: None,
         shorten_repo_root,
         lambda: keep_body_lines(5),
         lambda: commit.update(files=commit["files"][:5]),
@@ -4888,7 +4815,6 @@ def analyze_diff(
                 if _norm_rel(p_str) not in files_by_path:
                     record_file(p_str, st_code)
     else:
-        # Worktree mode: staged + unstaged tracked changes plus non-ignored untracked files.
         st_res = run_git(["status", "--porcelain=v1", "-z", "-uall"], cwd=repo_root)
         if st_res.returncode != 0:
             detail = sanitize_text(redact_secrets(st_res.stderr), 160)
@@ -4903,7 +4829,7 @@ def analyze_diff(
             xy = entry[:2]
             rel_p = entry[3:]
             if "R" in xy or "C" in xy:
-                idx += 1  # skip source path emitted after rename/copy in -z format
+                idx += 1
             if xy == "??":
                 untracked_paths.add(_norm_rel(rel_p))
                 record_file(rel_p, "A")
@@ -4935,7 +4861,6 @@ def analyze_diff(
         ),
     )
 
-    # Extract key symbols and touched env vars / routes from existing changed source files.
     existing_source_paths: List[pathlib.Path] = []
     facts = SourceFacts()
     for f in ordered_files:
@@ -4968,7 +4893,6 @@ def analyze_diff(
         else []
     )
 
-    # Collect compact, sanitized unified diff excerpts for top non-deleted source/config files.
     excerpts: List[Dict[str, Any]] = []
     used_excerpt_chars = 0
     if partial and mode == "range":
@@ -5211,18 +5135,13 @@ MAX_REPORTED_ISSUES = 60
 
 _INLINE_CODE_RE = re.compile(r"`([^`\r\n]{1,400})`")
 _LINE_RANGE = r"L?(?P<start>\d{1,7})(?:\s*[-–]\s*L?(?P<end>\d{1,7}))?"
-# `path:L10-L45`, `path:10-45`, `path:L10`, and GitHub-style `path#L10-L45`.
 _PATH_WITH_LINES_RE = re.compile(r"^(?P<path>[^\s`:#*?\"<>|]+)[:#]" + _LINE_RANGE + r"$")
-# `L50-L60` right after a file citation on the same line refers to that file.
 _BARE_LINES_RE = re.compile(r"^L(?P<start>\d{1,7})(?:\s*[-–]\s*L?(?P<end>\d{1,7}))?$")
-# Unmistakable paths: a slash plus a file extension or a trailing slash (`src/core.py`, `internal/engine/`).
 _STRONG_PATH_RE = re.compile(r"^(?:[\w@.+-]+/)+(?:[\w@+-][\w@.+-]*\.[A-Za-z0-9]{1,10})?$")
-# Maybe-paths (`README.md`, `cmd/server`) count only when they exist: `os.path` looks the same.
 _WEAK_PATH_RE = re.compile(r"^(?:[\w@+-][\w@.+-]*\.[A-Za-z0-9]{1,10}|(?:[\w@.+-]+/)+[\w@.+-]+)$")
 _SHA_SPAN_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
 _COMMIT_WORD_RE = re.compile(r"(?i)\bcommits?\b|커밋|コミット|提交")
 _SYMBOL_SPAN_RE = re.compile(r"^[A-Za-z_$][\w$]*(?:(?:\.|::|#)[A-Za-z_$][\w$]*)*(?:\(\))?$")
-# Text allowed between a file citation and the symbol(s) it names: `path:L1` (`Sym`, `Other`).
 _SYMBOL_GAP_RE = re.compile(r"^[\s(,;/]*$")
 _DECISION_HEADING_RE = re.compile(r"^#{2,4}\s+D\d+\b")
 _OUTSIDE_REPO_PROBLEM = "path is absolute, outside the repository, or inside .git"
@@ -5302,7 +5221,6 @@ def _looks_like_commit(span: str, line: str) -> bool:
         return False
     if re.search(r"[0-9]", span) and re.search(r"[a-fA-F]", span):
         return True
-    # All digits (`1234567`) or all letters (`defaced`) count only next to the word "commit".
     return bool(_COMMIT_WORD_RE.search(line))
 
 
@@ -5400,7 +5318,7 @@ def verify_map_text(
         if rel not in kind_cache:
             kind = _cited_path_kind(repo_root, rel)
             if kind == "file" and is_sensitive_file_name(rel.rsplit("/", 1)[-1]):
-                kind = "sensitive"  # may be named, but is never read (not even to check a citation)
+                kind = "sensitive"
             kind_cache[rel] = kind
         return kind_cache[rel]
 
@@ -5439,7 +5357,6 @@ def verify_map_text(
             continue
         if _DECISION_HEADING_RE.match(stripped):
             decisions += 1
-        # The last file cited on this line: later `L..` ranges and symbol spans refer to it.
         current_file: Optional[str] = None
         current_range: Optional[Tuple[int, int]] = None
         prev_end: Optional[int] = None
@@ -5527,7 +5444,6 @@ def verify_map_text(
                 if kind == "file":
                     current_file = rel
                 elif kind == "missing":
-                    # A path without line numbers may name a build output or other generated file.
                     issue("warning", map_line, span, "path not found in the repository")
                 elif kind == "unsafe":
                     issue("warning", map_line, span, "a link or special file; not checked")
@@ -5545,7 +5461,6 @@ def verify_map_text(
                     checked["files"] += 1
                     current_file, current_range = (rel if kind == "file" else None), None
                     continue
-                # Otherwise it may be a dotted symbol such as `os.path`: handled below.
 
             if current_file and gap is not None and _SYMBOL_GAP_RE.match(gap) and _SYMBOL_SPAN_RE.match(span):
                 citations += 1
@@ -5567,7 +5482,7 @@ def verify_map_text(
                     )
                 continue
 
-            current_file, current_range = None, None  # any other span ends the association
+            current_file, current_range = None, None
         if capped:
             break
 
@@ -5749,7 +5664,6 @@ def tour_html_file_name(scope_slug: Optional[str] = None) -> str:
 def _escape_inline_md(text: str) -> str:
     """HTML-escape untrusted repository text first, then apply safe inline formatting only."""
     escaped = html.escape(text, quote=True)
-    # Protect inline code spans so asterisks inside code are not turned into italics.
     tokens: List[str] = []
 
     def _stash_code(m: re.Match[str]) -> str:
@@ -5791,7 +5705,6 @@ def _render_mermaid_svg(mermaid_source: str) -> Optional[str]:
         in_deg[dst] += 1
         out_adj[src].append(dst)
 
-    # Assign left-to-right layers deterministically (bounded to handle cycles cleanly).
     layer: Dict[str, int] = {n: 0 for n in nodes}
     for _ in range(min(len(nodes), 6)):
         changed = False
@@ -6450,7 +6363,7 @@ def _non_negative_float(value: str) -> float:
         num = float(value)
     except ValueError:
         raise argparse.ArgumentTypeError("must be a number of seconds") from None
-    if not num >= 0 or num == float("inf"):  # also rejects NaN
+    if not num >= 0 or num == float("inf"):
         raise argparse.ArgumentTypeError("must be a finite number >= 0")
     return num
 
@@ -6593,8 +6506,6 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     if os.name == "nt":
-        # Defense in depth: no executable lookup by bare name in this process may consult the
-        # current directory (git itself is already resolved to an absolute path).
         os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"
     args = parse_args(argv)
     if args.verify_map:

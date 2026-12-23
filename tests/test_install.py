@@ -54,11 +54,9 @@ class TestInstallScript(unittest.TestCase):
                     f"Missing analyze_repo.py for {agent}",
                 )
 
-            # Re-running without --force should be idempotent (unchanged)
             rc2 = install.main(["--all", "--home", str(fake_home)])
             self.assertEqual(rc2, 0)
 
-            # Uninstall all 5 cleanly
             rc3 = install.main(["--all", "--uninstall", "--home", str(fake_home)])
             self.assertEqual(rc3, 0)
             for agent in ("antigravity", "claude", "codex", "opencode", "grok"):
@@ -87,7 +85,6 @@ class TestInstallScript(unittest.TestCase):
 
             dest = install.default_agent_targets(fake_home)["grok"]
             install.install_to_target(ephemeral_src, dest)
-            # Delete target so link/junction becomes broken
             shutil.rmtree(ephemeral_src)
 
             self.assertTrue(install._path_present(dest))
@@ -152,7 +149,6 @@ class TestInstallUpgrades(unittest.TestCase):
     """Copied installs carry a version marker so re-running the installer can upgrade them safely."""
 
     def test_digest_format_is_pinned(self) -> None:
-        # LEGACY_RELEASE_DIGESTS in both installers depend on this exact algorithm.
         with tempfile.TemporaryDirectory() as tmp:
             root = _make_skill(pathlib.Path(tmp), "skill", "v1")
             (root / install.MARKER_NAME).write_bytes(b"ignored")
@@ -211,7 +207,7 @@ class TestInstallUpgrades(unittest.TestCase):
             base = pathlib.Path(tmp)
             legacy, src = _make_skill(base, "legacy", "v0"), _make_skill(base, "src", "v1")
             dest = base / "home" / "skills" / "giterview"
-            shutil.copytree(legacy, dest)  # what a pre-marker release left behind
+            shutil.copytree(legacy, dest)
 
             msg = install.install_to_target(src, dest, copy_mode=True, version="1.0.0")
             self.assertIn("skipped (exists without a giterview version marker", msg)
@@ -238,7 +234,6 @@ class TestInstallUpgrades(unittest.TestCase):
             dest = install.default_agent_targets(home)["grok"]
             source_digest = install.skill_tree_digest(install.repo_skill_source())
 
-            # Node copy -> Python reads the marker and agrees on the digest.
             self.assertIn("[grok] copied:", _run_node("install", "--agents", "grok", "--home", str(home)))
             marker = install.read_install_marker(dest)
             self.assertIsNotNone(marker)
@@ -246,14 +241,12 @@ class TestInstallUpgrades(unittest.TestCase):
             self.assertEqual(marker["digest"], source_digest)
             self.assertIn("unchanged (up to date", _run_node("install", "--agents", "grok", "--home", str(home)))
 
-            # A pristine older copy written by the Python installer is upgraded by Node.
             install.uninstall_from_target(dest)
             install.install_to_target(_make_skill(base, "old", "v0"), dest, copy_mode=True, version="0.0.1")
             out = _run_node("install", "--agents", "grok", "--home", str(home))
             self.assertIn("[grok] upgraded v0.0.1 -> v", out)
             self.assertEqual(install.skill_tree_digest(dest), source_digest)
 
-            # Node keeps modified and newer copies unless --force is given.
             (dest / "SKILL.md").write_bytes(b"local edits\n")
             self.assertIn("skipped (modified since install", _run_node("install", "--agents", "grok", "--home", str(home)))
             install.uninstall_from_target(dest)

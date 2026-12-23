@@ -11,30 +11,25 @@
   #stage > .layer { position: absolute; inset: 0; opacity: 0; }
   .center { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
 
-  /* Scene 1: hook (fully visible on frame 0 so it doubles as the thumbnail) */
   #hook h1 { margin: 0; font-size: 118px; line-height: 1.1; font-weight: 800; letter-spacing: -0.025em; }
   #hook .tag { margin-top: 56px; font-size: 32px; }
   #hook .tag .brand { font-size: 40px; }
 
-  /* Scene 2: brand */
   #brand .brand { font-size: 196px; line-height: 1; }
   #brand .line { margin-top: 40px; font-size: 54px; font-weight: 600; }
   #brand .sub { margin-top: 18px; font-size: 38px; color: var(--muted); }
 
-  /* Step captions */
   .cap { position: absolute; left: 0; right: 0; top: 52px; text-align: center; }
   .cap .title { display: inline-flex; align-items: center; gap: 22px; font-size: 60px; font-weight: 800; letter-spacing: -0.015em; }
   .cap .num { width: 72px; height: 72px; border-radius: 50%; display: inline-grid; place-items: center; background: var(--accent); color: #0b1220; font-size: 40px; font-weight: 800; }
   .cap .sub { margin-top: 10px; font-size: 36px; color: #cbd5e1; }
   .cap .sub code { font-size: 0.85em; }
 
-  /* Scene 3: terminal */
   #term .window { position: absolute; left: 240px; top: 300px; width: 1440px; height: 520px; }
   #term .body { padding: 34px 40px; font-family: "Cascadia Code", Consolas, monospace; font-size: 34px; line-height: 1.75; white-space: pre; color: #cbd5e1; }
   #term .p { color: #64748b; } #term .c { color: var(--accent); font-weight: 600; } #term .ag { color: #4ade80; }
   .caret { display: inline-block; width: 0.6em; height: 1.05em; margin-left: 2px; vertical-align: -0.18em; background: #cbd5e1; }
 
-  /* Scene 4: agent chat */
   #chat .window { position: absolute; left: 240px; top: 270px; width: 1440px; height: 620px; }
   #chat .body { padding: 40px 48px; display: flex; flex-direction: column; gap: 30px; }
   .msg { max-width: 1060px; padding: 22px 30px; border-radius: 22px; font-size: 36px; line-height: 1.45; }
@@ -45,12 +40,10 @@
   .status { font-size: 28px; color: var(--muted); }
   .status .dot { display: inline-block; width: 14px; height: 14px; border-radius: 50%; background: var(--ok); margin-right: 12px; }
 
-  /* Scene 5: the real exported tour */
   #tour .window { position: absolute; left: 210px; top: 214px; width: 1500px; height: 836px; }
   #tour .frame-clip { width: 1500px; height: 792px; }
   #hl { position: absolute; border: 4px solid var(--accent); border-radius: 14px; box-shadow: 0 0 34px rgba(56, 189, 248, 0.55); opacity: 0; }
 
-  /* Scene 6: end card */
   #end .brand { font-size: 176px; line-height: 1; }
   #end .line { margin-top: 30px; font-size: 50px; font-weight: 600; }
   #end .cmd { margin-top: 46px; font-size: 60px; }
@@ -58,7 +51,6 @@
   #end .agents { margin-top: 26px; font-size: 30px; color: var(--muted); }
   #end .url { margin-top: 34px; font-size: 46px; font-weight: 700; color: var(--accent); }
 
-  /* Pointer */
   #cursor { position: absolute; left: 0; top: 0; width: 44px; height: 54px; opacity: 0; filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.6)); transform-origin: 0 0; }
   .ripple { position: absolute; width: 20px; height: 20px; margin: -10px 0 0 -10px; border-radius: 50%; border: 4px solid var(--accent); opacity: 0; }
 </style>
@@ -125,19 +117,17 @@
 (function () {
   "use strict";
   var DURATION = 34;
-  var SCALE = 1.5; // tour zoom inside the browser window
+  var SCALE = 1.5;
   var $ = function (id) { return document.getElementById(id); };
   var clamp = function (x, a, b) { return Math.min(b === undefined ? 1 : b, Math.max(a === undefined ? 0 : a, x)); };
   var ease = function (x) { x = clamp(x); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
   var easeOut = function (x) { x = clamp(x); return 1 - Math.pow(1 - x, 3); };
   var lerp = function (a, b, k) { return a + (b - a) * k; };
-  // Opacity of something shown between a and b with fades of length d (no fade-in when a <= 0).
   function vis(t, a, b, d) {
     d = d || 0.35;
     var inK = a <= 0 ? 1 : clamp((t - a) / d);
     return Math.min(inK, clamp((b - t) / d));
   }
-  // 1 normally; fades out just before and back in just after each cut time.
   function dip(t, cuts) {
     var k = 1;
     cuts.forEach(function (c) { k = Math.min(k, t < c ? clamp((c - t) / 0.15) : clamp((t - c) / 0.25)); });
@@ -149,7 +139,6 @@
     if (dy !== undefined) el.style.transform = "translateY(" + dy.toFixed(1) + "px)";
   }
 
-  // ----- Scene times (seconds) -----
   var S = {
     hook: [0, 3.3], brand: [3.4, 6.1], term: [6.2, 10.6], chat: [10.7, 16.1], tour: [16.2, 30.2], end: [30.3, DURATION + 1],
   };
@@ -176,7 +165,6 @@
     $("term-body").innerHTML = html;
   }
 
-  // ----- Chat -----
   var ASK = "Start a giterview interview on this repository.";
   function renderChat(t) {
     var typed = Math.round(clamp((t - 11.2) / 1.5) * ASK.length);
@@ -187,10 +175,9 @@
     $("chat-status").style.display = t < 13.9 ? "" : "none";
   }
 
-  // ----- Tour (real exported HTML) -----
   var frame = $("frame");
   var T = window.TourFrame;
-  var Q = 3; // "HEAD-Keyed Local Cache Without Polluting Target Repos"
+  var Q = 3;
   var y0 = 0, y1 = null, applied = {};
   function quizEl(sel) { return T.quiz(frame, Q).querySelector(sel); }
   function center(el, fx, fy) {
@@ -205,8 +192,7 @@
     { t: 28.3, name: "lv1", el: function () { return T.q(frame, '.lvl-btn[data-lvl="1"]'); }, run: function () { T.level(frame, 1); } },
     { t: 29.4, name: "lv4", el: function () { return T.q(frame, '.lvl-btn[data-lvl="4"]'); }, run: function () { T.level(frame, 4); } },
   ];
-  var REST = { x: 1790, y: 860 }; // parked outside the browser window
-  // Pointer waypoints: arrive at `t`; moves during the 0.8 s before arriving.
+  var REST = { x: 1790, y: 860 };
   var PATH = [
     { t: 16.7, at: function () { return REST; } },
     { t: 17.5, at: function () { return center(CLICKS[0].el()); } },
@@ -245,7 +231,6 @@
     CLICKS.forEach(function (c) {
       if (t >= c.t && !applied[c.name]) { applied[c.name] = center(c.el()); c.run(); }
     });
-    // Scroll: hold on the question, reveal the evidence, then back to the top for the level switcher.
     if (applied.answer && y1 === null) {
       var ev = quizEl(".field-evidence");
       var view = frame.contentWindow.innerHeight;
@@ -256,7 +241,6 @@
     if (t >= 26.6) y = lerp(y1 === null ? y0 : y1, 0, ease((t - 26.6) / 0.5));
     T.scrollTo(frame, y);
 
-    // Caption: the sub-line dips at every change, the title only when it changes.
     var cur = TITLES[0];
     TITLES.forEach(function (row) { if (t >= row[0]) cur = row; });
     $("tour-num").textContent = String(cur[1]);
@@ -267,7 +251,6 @@
     $("tour-sub").style.opacity = dip(t, subCuts).toFixed(3);
     $("cap-tour").querySelector(".title").style.opacity = dip(t, titleCuts).toFixed(3);
 
-    // Evidence highlight
     var hl = $("hl");
     var hk = applied.answer ? vis(t, 22.6, 26.4, 0.3) : 0;
     if (hk > 0) {
@@ -315,7 +298,6 @@
   function renderAt(t) {
     if (t < lastT) resetTour();
     lastT = t;
-    // Hook: slow push-in, no fade-in so frame 0 is a readable thumbnail.
     var hook = $("hook");
     show(hook, vis(t, S.hook[0], S.hook[1]));
     hook.style.transform = "scale(" + (1 + 0.025 * clamp(t / S.hook[1])).toFixed(4) + ")";
@@ -363,7 +345,6 @@
   window.addEventListener("load", function () {
     window.promoPrepare().then(function () {
       if (render) return;
-      // Browser preview: play in real time, looping.
       document.body.classList.add("preview");
       fit();
       window.addEventListener("resize", fit);

@@ -87,7 +87,6 @@ class GitFixture:
     def marker_script(self, name: str, log: pathlib.Path) -> pathlib.Path:
         """A `#!/bin/sh` program that only appends one line to `log` (Git for Windows runs these too)."""
         script = self.base / name
-        # write_bytes keeps LF line endings on Windows (write_text(newline=) needs Python 3.10+).
         script.write_bytes(f'#!/bin/sh\necho "$0 $*" >> "{log.as_posix()}"\nexit 1\n'.encode("utf-8"))
         script.chmod(0o755)
         return script
@@ -268,7 +267,6 @@ class TestExecutionHardening(unittest.TestCase):
                 ("remote.origin.url", source.as_posix()),
                 ("remote.origin.promisor", "true"),
                 ("remote.origin.uploadpack", upload_pack.as_posix()),
-                # An attacker can also re-allow transports per protocol; -c protocol.allow=never alone loses.
                 ("protocol.file.allow", "always"),
             ):
                 fx.git(repo, "config", key, value)
@@ -309,7 +307,6 @@ class TestOutputAndWriteSafety(unittest.TestCase):
             second = analyze_repo.render_markdown(report, max_chars=0).splitlines()[0]
             self.assertNotEqual(second, lines[0], "nonce must differ per output")
 
-        # Bidi overrides and Unicode line separators are neutralized as well.
         tricky = "a" + chr(0x202E) + "b" + chr(0x2028) + "c" + chr(0x85) + "d"
         self.assertEqual(analyze_repo.sanitize_path(tricky), "a?b?c?d")
 

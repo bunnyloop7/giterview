@@ -123,7 +123,6 @@ class TestExportHtml(unittest.TestCase):
         self.assertFalse((self.repo / ".giterview" / "tour.html").exists())
         for forbidden in ("<script>alert(1)", "<img ", "<svg onload", "<iframe "):
             self.assertNotIn(forbidden, out)
-        # Parse the rendered HTML with stdlib HTMLParser to verify zero injected tags or on* attributes.
         seen_tags = []
         event_attrs = []
 
@@ -170,7 +169,6 @@ class TestExportHtml(unittest.TestCase):
         last_good = tour_path.read_text(encoding="utf-8")
         self.assertIn("Verified PASS", last_good)
 
-        # Break a citation in map.md; default export must refuse (exit 3) and keep last-good bytes intact.
         broken = self._sample_map("\n### D2. Broken\n- **Evidence**: `src/does_not_exist.py:L1-L5`\n")
         _write(self.repo, ".giterview/map.md", broken)
         code, out, err = self.run_cli("--export-html")
@@ -185,7 +183,6 @@ class TestExportHtml(unittest.TestCase):
         self.assertFalse(payload["export"]["written"])
         self.assertEqual(tour_path.read_text(encoding="utf-8"), last_good)
 
-        # Explicit --allow-unverified writes atomically with a FAIL badge and leaves no temp files behind.
         code, _, err = self.run_cli("--export-html", "--allow-unverified")
         self.assertEqual(code, 0, err)
         updated = tour_path.read_text(encoding="utf-8")
@@ -196,8 +193,6 @@ class TestExportHtml(unittest.TestCase):
     def test_skill_md_stays_under_compaction_size_budget(self) -> None:
         skill_path = REPO_ROOT / "skills" / "giterview" / "SKILL.md"
         text = skill_path.read_text(encoding="utf-8")
-        # Keep SKILL.md under 20,000 chars so agents that truncate re-attached skills after
-        # context compaction do not lose the interview rules or verification checklist.
         self.assertLessEqual(len(text), 20000, f"SKILL.md is {len(text)} chars (> 20000)")
         self.assertIn("mode-templates.md", text)
 

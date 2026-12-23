@@ -1,14 +1,4 @@
 #!/usr/bin/env node
-/**
- * Zero-dependency cross-platform CLI for installing or running giterview.
- *
- * Usage:
- *   npx giterview                         # Install skill to all 5 agents (copy mode)
- *   npx giterview install --agents claude,codex
- *   npx giterview install --all --uninstall
- *   npx giterview analyze [target] [--format json|markdown] [--ensure-exclude]
- *   npx giterview analyze [target] --verify-map [--scope <topic>]
- */
 
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -25,18 +15,13 @@ const SKILL_SOURCE = path.join(PKG_ROOT, "skills", SKILL_NAME);
 const ANALYZER_PATH = path.join(SKILL_SOURCE, "scripts", "analyze_repo.py");
 const PRIMARY_AGENTS = ["antigravity", "claude", "codex", "opencode", "grok"];
 
-// Copied installs carry this marker (name, version, content digest); scripts/install.py
-// writes and reads the same format, so either installer can upgrade the other's copies.
 const MARKER_NAME = ".giterview-version";
-// Content digests of releases published before install markers existed.
 const LEGACY_RELEASE_DIGESTS = new Map([
   ["sha256:118beea60e52b50e59332555ec52a04e94a67f2068b47e02d4f707a51fb9080b", "0.1.0"],
 ]);
 const NUL = Buffer.from([0]);
 
 if (process.platform === "win32") {
-  // Windows searches the current directory before PATH when a program is started by bare name.
-  // Disable that for everything this process spawns (python is also resolved to an absolute path).
   process.env.NoDefaultCurrentDirectoryInExePath = "1";
 }
 
@@ -84,10 +69,6 @@ function isAbsolutePathEntry(entry) {
   return entry.startsWith("/");
 }
 
-/**
- * Resolve an executable from absolute PATH entries only. Never consults the current directory,
- * which is usually the repository being analyzed (a planted python.exe there must not run).
- */
 function findExecutable(name) {
   const fileName = process.platform === "win32" && !name.toLowerCase().endsWith(".exe") ? `${name}.exe` : name;
   for (const raw of (process.env.PATH || "").split(path.delimiter)) {
@@ -118,7 +99,6 @@ function removeExisting(dest) {
   fs.rmSync(dest, { recursive: true, force: true });
 }
 
-/** Relative POSIX paths of the regular files in a skill copy (marker, bytecode, and links excluded). */
 function skillFiles(root) {
   const found = [];
   const walk = (dir, prefix) => {
@@ -135,7 +115,6 @@ function skillFiles(root) {
   return found.sort((a, b) => Buffer.compare(Buffer.from(a, "utf8"), Buffer.from(b, "utf8")));
 }
 
-/** sha256 over each file's path, size, and bytes in UTF-8 path order (same as scripts/install.py). */
 function skillTreeDigest(root) {
   const hash = crypto.createHash("sha256");
   for (const rel of skillFiles(root)) {
@@ -229,7 +208,6 @@ function installToTarget(dest, { linkMode, force, dryRun }) {
       if (existing.isSymbolicLink() || !existing.isDirectory()) {
         return `skipped (exists; pass --force to replace): ${dest}`;
       }
-      // Without --force, only replace a copy that still matches what an installer wrote.
       const { state, installed } = installedCopyState(dest);
       if (state === "current") return `unchanged (up to date, v${installed}): ${dest}`;
       if (state === "modified") return `skipped (modified since install; pass --force to replace): ${dest}`;

@@ -78,7 +78,6 @@ class TestJsResolution(unittest.TestCase):
             _write(root, "packages/shared/src/index.ts", "export const s = 1;\n")
             _write(root, "packages/wrong/utils/format.ts", "export const fmt = 2;\n")
             _write(pathlib.Path(tmp), "outside/x.ts", "export default 1;\n")
-            # A second app without its own config still resolves "@/" inside itself.
             _write(root, "apps/admin/src/main.ts", "import { db } from '@/db';\n")
             _write(root, "apps/admin/src/db.ts", "export const db = 1;\n")
 
@@ -87,7 +86,6 @@ class TestJsResolution(unittest.TestCase):
             self.assertIn(("apps/web/src/app/page.tsx", "packages/ui/src/index.ts"), edges)
             self.assertIn(("apps/web/src/app/page.tsx", "packages/ui/src/card.tsx"), edges)
             self.assertIn(("apps/web/src/app/page.tsx", "apps/web/src/lib/cn.ts"), edges)
-            # The longest matching prefix wins over "@acme/*" (TypeScript's rule).
             self.assertIn(("packages/ui/src/button.tsx", "packages/utils/src/format.ts"), edges)
             self.assertNotIn(("packages/ui/src/button.tsx", "packages/wrong/utils/format.ts"), edges)
             self.assertIn(("packages/ui/src/button.tsx", "packages/shared/src/index.ts"), edges)
@@ -232,7 +230,6 @@ class TestHowItRuns(unittest.TestCase):
             run = report["how_it_runs"]
             dump = json.dumps(report, ensure_ascii=False) + analyze_repo.render_markdown(report, max_chars=0)
 
-            # Secret values never reach the output, from any source.
             for secret in (
                 "sk-live1234567890abcdef",
                 "ghp_abcdefghijklmnopqrstuvwxyz0123",
@@ -334,7 +331,6 @@ class TestHowItRuns(unittest.TestCase):
             report = analyze_repo.analyze_repository(str(root))
             edges = _edges(report)
             self.assertIn(("backend/app/api/routes/items.py", "backend/app/models.py"), edges)
-            # `import utils` inside a package must not falsely resolve to a sibling routes/utils.py.
             self.assertNotIn(("backend/app/api/routes/items.py", "backend/app/api/routes/utils.py"), edges)
             self.assertIn(("frontend/src/components/ItemList.tsx", "frontend/src/lib/api.ts"), edges)
 
@@ -370,7 +366,6 @@ class TestKeySymbolsAndDiagram(unittest.TestCase):
             self.assertIn("run_pipeline", main_syms)
             self.assertEqual(by_file["app/main.py"]["total"], 21)
 
-            # Every reported symbol cites a real line range: the map verifier accepts all of them.
             citations = []
             for f in report["key_symbols"]:
                 for s in f["symbols"]:

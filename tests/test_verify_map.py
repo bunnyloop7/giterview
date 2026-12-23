@@ -142,7 +142,7 @@ class TestVerifyMapText(unittest.TestCase):
 
     def test_ref_named_like_a_sha_cannot_vouch_for_a_fake_commit(self) -> None:
         fake = "abcdef1234"
-        if self.head.startswith(fake):  # astronomically unlikely
+        if self.head.startswith(fake):
             self.skipTest("HEAD happens to start with the fake SHA")
         self.fx.git(self.repo, "tag", fake)
         self.fx.git(self.repo, "branch", "fedcba9876")
@@ -237,7 +237,6 @@ class TestScopedCacheAndCli(unittest.TestCase):
         long_slug = analyze_repo.normalize_scope("x" * 200) or ""
         self.assertLessEqual(len(long_slug), 48)
         self.assertRegex(long_slug, r"^[a-z0-9][a-z0-9-]*$")
-        # Long topics sharing their first 48 characters must not share a cache file.
         base = "authentication and authorization flow for the admin console part "
         one, two = analyze_repo.normalize_scope(base + "one"), analyze_repo.normalize_scope(base + "two")
         self.assertNotEqual(one, two)
@@ -262,7 +261,6 @@ class TestScopedCacheAndCli(unittest.TestCase):
         self.assertIn("auth-flow", analyze_repo.render_markdown(whole))
 
     def test_large_map_above_16kb_still_hits_cache_and_oversized_map_reports_reason(self) -> None:
-        # Multi-byte UTF-8 maps with How It Runs + 8-10 decisions commonly exceed 16 KiB.
         padding = "\n".join(f"- 설명 항목 {i}: 아키텍처와 제약 사항을 상세히 정리합니다." for i in range(350))
         large_map = _map(self.head, f"- `src/engine.py:L4-L6` (`Engine`)\n{padding}")
         self.assertGreater(len(large_map.encode("utf-8")), 16 * 1024)

@@ -67,7 +67,6 @@ class TestGitHistory(unittest.TestCase):
             _write(origin, "pkg/old_name.py", body)
             fx.git(origin, "add", "-A")
             fx.git(origin, "commit", "-q", "-m", "feat: add module")
-            # Inexact rename: detecting it would need the old blob, which a blobless clone lacks.
             fx.git(origin, "mv", "pkg/old_name.py", "pkg/new_name.py")
             _write(origin, "pkg/new_name.py", body + "line extra\n")
             fx.git(origin, "add", "-A")
@@ -98,7 +97,6 @@ class TestGitHistory(unittest.TestCase):
                 _write(repo, name, f"VALUE = {i}\n")
                 fx.git(repo, "add", "-A")
                 fx.git(repo, "commit", "-q", "-m", f"feat: step {i}")
-            # Control: git's default quoting would hide the real name from the analyzer.
             quoted = fx.git(repo, "-c", "core.quotePath=true", "log", "--name-only", "--format=").stdout
             self.assertNotIn(name.encode("utf-8"), quoted)
 
@@ -149,7 +147,6 @@ class TestParserRobustness(unittest.TestCase):
         payloads = {
             "app/unary.py": "x = " + "-" * 100_000 + "1\n",
             "app/chain.py": "x = " + "1+" * 60_000 + "1\n",
-            # NUL after the 4 KiB binary sniff window: ValueError from ast.parse before Python 3.12.
             "app/nul.py": "# pad\n" * 800 + "import app.core" + chr(0) + "\n",
         }
         with tempfile.TemporaryDirectory() as tmp:
@@ -158,14 +155,11 @@ class TestParserRobustness(unittest.TestCase):
             for rel, text in payloads.items():
                 _write(root, rel, text)
 
-            # On Windows with Python 3.9/3.10 these payloads crashed the whole process when parsed
-            # on the main thread; the analyzer parses on its own large-stack thread instead.
             stack_before = threading.stack_size()
             report = analyze_repo.analyze_repository(str(root))
             self.assertEqual(threading.stack_size(), stack_before, "thread stack size must be restored")
             edges = _edges(report)
             self.assertIn(("app/main.py", "app/core.py"), edges)
-            # Handled by the regex fallback, not by the last-resort per-file isolation.
             self.assertIn(("app/nul.py", "app/core.py"), edges)
             self.assertFalse([n for n in report["meta"]["notes"] if "could not be parsed" in n])
 
@@ -205,7 +199,6 @@ class TestParserRobustness(unittest.TestCase):
             names = [d["name"] for d in report["dependencies"]]
             self.assertIn("httpx", names)
             self.assertNotIn("left-pad", names)
-            # Treated like any other invalid JSON, not as an unexpected parser crash.
             self.assertFalse([n for n in report["meta"]["notes"] if "could not be parsed" in n])
 
     def test_manifest_exception_is_isolated_to_one_file(self) -> None:
@@ -389,12 +382,10 @@ class TestGitFailureHandling(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             clones = pathlib.Path(tmp) / "clones"
 
-            # A real failure (connection refused) after both clone attempts.
             with self.assertRaises(RuntimeError):
                 analyze_repo.analyze_repository(UNREACHABLE_URL, clone_dir=str(clones))
             self.assertEqual(list(clones.iterdir()), [])
 
-            # A clone killed by the timeout after it had already written part of the tree.
             real_run_git = analyze_repo.run_git
             clone_calls: List[List[str]] = []
 
@@ -414,7 +405,6 @@ class TestGitFailureHandling(unittest.TestCase):
             self.assertEqual(list(clones.iterdir()), [], "no partial clone may survive a timeout")
             self.assertEqual(len(clone_calls), 1, "a timed-out clone must not be retried")
 
-            # A leftover non-Git destination (for example from an older version) gets a clear error.
             (clones / analyze_repo.clone_slug_for_url(UNREACHABLE_URL)).mkdir()
             with self.assertRaises(RuntimeError) as leftover:
                 analyze_repo.analyze_repository(UNREACHABLE_URL, clone_dir=str(clones))
@@ -471,7 +461,6 @@ class TestShowCommitOutput(unittest.TestCase):
             self.assertEqual(data["commit"]["sha"], "a" * 40)
             self.assertEqual(data["commit"]["files_total"], 40)
             self.assertTrue(data["truncation"])
-        # Below the smallest form, the output is still a valid object that names the commit.
         tiny = json.loads(analyze_repo.commit_json(result, 50))
         self.assertEqual(tiny["commit"]["sha"], "a" * 40)
 

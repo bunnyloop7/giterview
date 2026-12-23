@@ -1,20 +1,4 @@
 #!/usr/bin/env node
-// Renders the giterview promo assets from the HTML sources in this folder:
-//   docs/promo/card-*.png        1600x900 image cards (X / Reddit galleries)
-//   docs/promo/giterview-demo.mp4 1920x1080 silent, captioned demo video
-//   docs/images/demo.gif          compact README preview: the video's steps 1-4 only
-//
-// Requirements (not package dependencies): Node.js 22+ (global WebSocket and fetch),
-// Google Chrome or Chromium, and ffmpeg on PATH.
-//
-// Usage:
-//   node docs/promo/src/render.mjs                 # everything
-//   node docs/promo/src/render.mjs --only cards    # cards | video | gif
-//   node docs/promo/src/render.mjs --chrome "C:/path/to/chrome.exe" --fps 30
-//   node docs/promo/src/render.mjs --stills 0,8.5,23   # preview video frames as PNGs in a temp dir
-//
-// Chrome runs headless with a throwaway profile that is removed afterwards. Apart from
-// that profile and --stills output (a temp folder), nothing outside docs/ is written.
 
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -35,8 +19,6 @@ const CARDS = [
 ];
 const VIDEO = path.join(PROMO, "giterview-demo.mp4");
 const GIF = path.join(README_IMAGES, "demo.gif");
-// The README already states the hook, so the GIF keeps only steps 1-4 of demo.html
-// (from the end of the terminal fade-in to the start of the tour fade-out) to stay small.
 const GIF_FROM = 6.55;
 const GIF_TO = 29.85;
 
@@ -73,7 +55,6 @@ function findChrome(explicit) {
   return found;
 }
 
-// Minimal static server for SRC only (http://127.0.0.1 keeps the tour iframe same-origin).
 function serve() {
   const types = { ".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".png": "image/png", ".svg": "image/svg+xml" };
   const server = http.createServer((req, res) => {
@@ -190,7 +171,6 @@ async function open(cdp, url, width, height) {
   const loaded = cdp.once("Page.loadEventFired");
   await cdp.send("Page.navigate", { url });
   await loaded;
-  // Pages use local system fonts; wait for them before the page sets itself up.
   await evaluate(cdp, "document.fonts.ready.then(() => true)");
   await evaluate(cdp, "window.promoPrepare()");
 }

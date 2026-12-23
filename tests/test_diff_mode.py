@@ -58,11 +58,9 @@ class TestDiffModeAndSessionLog(unittest.TestCase):
         return code, out.getvalue(), err.getvalue()
 
     def test_worktree_diff_captures_tracked_untracked_dotdirs_and_hides_secrets(self) -> None:
-        # Clean worktree first.
         clean = analyze_repo.analyze_diff(str(self.repo), "WORKTREE")
         self.assertEqual(clean["diff"]["files_total"], 0)
 
-        # Modify tracked source, dot-dir workflow, test fixture, untracked source, and sensitive .env.
         _write(
             self.repo,
             "src/api.py",

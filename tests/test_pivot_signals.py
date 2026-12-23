@@ -71,7 +71,6 @@ class TestPivotSignals(unittest.TestCase):
         self.fx.git(self.repo, "commit", "-q", "-m", "feat: initial sqlite backend")
         self.init_head = self.fx.head(self.repo)
 
-        # Routine non-pivot commit (should NOT be flagged as a direction shift).
         _write(self.repo, "README.md", "# Demo App\n\nSmall typo fix.\n")
         self.fx.git(self.repo, "add", "README.md")
         self.fx.git(self.repo, "commit", "-q", "-m", "docs: fix typo in readme")
@@ -130,7 +129,6 @@ class TestPivotSignals(unittest.TestCase):
         self.assertIn("schema_migration", p["reasons"])
         self.assertIn("module_replacement", p["reasons"])
         self.assertIn("pivot_subject", p["reasons"])
-        # Sensitive .env must never appear in sample_files even if tracked.
         self.assertFalse(any(".env" == item.split()[-1] for item in p["sample_files"]))
 
         md = analyze_repo.render_markdown(report, max_chars=0)
@@ -151,7 +149,6 @@ class TestPivotSignals(unittest.TestCase):
         self.assertIn("package.json", dep_by_file)
         self.assertIn("better-sqlite3", dep_by_file["package.json"]["removed"])
         self.assertIn("pg", dep_by_file["package.json"]["added"])
-        # Version bump of express (^4.18.0 -> ^4.19.0) is NOT a dependency swap.
         self.assertNotIn("express", dep_by_file["package.json"]["removed"])
         self.assertNotIn("express", dep_by_file["package.json"]["added"])
 
@@ -179,7 +176,6 @@ class TestPivotSignals(unittest.TestCase):
         self.assertIn("DATABASE_URL", md)
         self.assertNotIn("supersecretpw", md)
 
-        # Tight JSON budget stays valid and within max_chars.
         compact = analyze_repo.diff_json(report, max_chars=450)
         self.assertLessEqual(len(compact), 450)
         self.assertIsInstance(json.loads(compact), dict)
@@ -196,7 +192,6 @@ class TestPivotSignals(unittest.TestCase):
         self.fx.git(self.repo, "rm", "-q", "src/db/sqlite.ts")
         self.fx.git(self.repo, "commit", "-q", "-m", "refactor: switch db to postgres")
 
-        # Mark repo as a promisor partial clone with an unreachable remote URL.
         self.fx.git(self.repo, "config", "remote.origin.url", "https://127.0.0.1:1/unreachable.git")
         self.fx.git(self.repo, "config", "remote.origin.promisor", "true")
         self.fx.git(self.repo, "config", "remote.origin.partialclonefilter", "blob:none")
@@ -207,9 +202,7 @@ class TestPivotSignals(unittest.TestCase):
 
         diff_rep = analyze_repo.analyze_diff(str(self.repo), f"{self.pre_pivot_head}..HEAD")
         self.assertTrue(diff_rep["meta"]["partial_clone_fast_mode"])
-        # Manifest diffs are skipped on partial range diffs to prevent lazy blob fetches.
         self.assertEqual(diff_rep["diff"]["pivot_signals"]["dependency_changes"], [])
-        # Tree/path-based signals still work safely.
         self.assertTrue(diff_rep["diff"]["pivot_signals"]["schema_files"])
         self.assertIsNotNone(diff_rep["diff"]["pivot_signals"]["replaced_files"])
 

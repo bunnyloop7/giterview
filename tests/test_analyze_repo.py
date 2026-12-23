@@ -49,7 +49,6 @@ class TestAnalyzeRepo(unittest.TestCase):
             root = pathlib.Path(tmp) / "polyglot"
             root.mkdir()
 
-            # Noise that must be excluded
             _write(root, "node_modules/pkg/index.js", "export const x = 1;\n")
             _write(root, "dist/bundle.js", "console.log(1);\n")
             _write(root, "vendor/lib/foo.go", "package lib\n")
@@ -58,15 +57,12 @@ class TestAnalyzeRepo(unittest.TestCase):
             (root / "assets").mkdir()
             (root / "assets" / "logo.bin").write_bytes(b"\x00\x01\x02\x03")
 
-            # Tests separated from core source metrics/graph
             _write(root, "tests/test_core.py", "from app import core\n")
             _write(root, "src/web/app.test.ts", "import { run } from './app';\n")
 
-            # Design docs
             _write(root, "README.md", "# Polyglot Demo\n\n## Architecture\nDetails.\n")
             _write(root, "docs/adr/0001-storage.md", "# ADR 1: Storage\n\n## Decision\nUse WAL.\n")
 
-            # Python modules + pyproject.toml
             _write(
                 root,
                 "pyproject.toml",
@@ -78,7 +74,6 @@ class TestAnalyzeRepo(unittest.TestCase):
             _write(root, "app/service.py", "from app.core import compute\n")
             _write(root, "app/cli.py", "from .service import compute\nif __name__ == '__main__':\n    pass\n")
 
-            # TypeScript + package.json
             _write(
                 root,
                 "package.json",
@@ -93,7 +88,6 @@ class TestAnalyzeRepo(unittest.TestCase):
             _write(root, "src/web/shared.ts", "export const VERSION = '1';\n")
             _write(root, "src/web/index.ts", "import { VERSION } from './shared';\nconsole.log(VERSION);\n")
 
-            # Go + go.mod
             _write(
                 root,
                 "go.mod",
@@ -106,12 +100,10 @@ class TestAnalyzeRepo(unittest.TestCase):
                 'package main\nimport "example.com/demo/internal/engine"\nfunc main() { engine.Run() }\n',
             )
 
-            # Rust + Cargo.toml
             _write(root, "Cargo.toml", '[package]\nname = "demo"\n[dependencies]\nserde = "1.0"\n')
             _write(root, "src/util.rs", "pub fn help() {}\n")
             _write(root, "src/main.rs", "mod util;\nuse crate::util::help;\nfn main() { help(); }\n")
 
-            # Java
             _write(root, "src/main/java/com/acme/Store.java", "package com.acme;\npublic class Store {}\n")
             _write(
                 root,
@@ -119,43 +111,36 @@ class TestAnalyzeRepo(unittest.TestCase):
                 "package com.acme;\nimport com.acme.Store;\npublic class Main { public static void main(String[] a) {} }\n",
             )
 
-            # C++
             _write(root, "include/math.hpp", "int add(int a, int b);\n")
             _write(root, "src/main.cpp", '#include "math.hpp"\nint main() { return 0; }\n')
 
             report = analyze_repo.analyze_repository(str(root), ensure_exclude=True)
 
-            # Non-git dir should not fail and should report exclude_registered=False
             self.assertFalse(report["meta"]["is_git_repo"])
             self.assertFalse(report["meta"]["exclude_registered"])
             self.assertEqual(report["meta"]["test_files"], 2)
 
-            # Tree must exclude noise dirs & lockfile
             tree_blob = "\n".join(report["directory_tree"])
             self.assertNotIn("node_modules/", tree_blob)
             self.assertNotIn("dist/", tree_blob)
             self.assertNotIn("vendor/", tree_blob)
             self.assertNotIn("package-lock.json", tree_blob)
 
-            # Multi-language detection
             lang_names = {item["name"] for item in report["meta"]["languages"]}
             for expected in ("Python", "TypeScript", "Go", "Rust", "Java", "C++"):
                 self.assertIn(expected, lang_names)
 
-            # External dependencies extracted
             dep_pairs = {(d["ecosystem"], d["name"]) for d in report["dependencies"]}
             self.assertIn(("python", "httpx"), dep_pairs)
             self.assertIn(("npm", "react"), dep_pairs)
             self.assertIn(("go", "github.com/spf13/cobra"), dep_pairs)
             self.assertIn(("cargo", "serde"), dep_pairs)
 
-            # Entrypoints detected
             ep_paths = {ep["path"] for ep in report["entrypoints"]}
             self.assertIn("src/web/index.ts", ep_paths)
             self.assertIn("cmd/demo/main.go", ep_paths)
             self.assertIn("src/main.rs", ep_paths)
 
-            # Internal import graph edges across all 6 language families
             edges = {(e["from"], e["to"]) for e in report["import_graph"]["internal_edges"]}
             self.assertIn(("app/service.py", "app/core.py"), edges)
             self.assertIn(("app/cli.py", "app/service.py"), edges)
@@ -165,7 +150,6 @@ class TestAnalyzeRepo(unittest.TestCase):
             self.assertIn(("src/main/java/com/acme/Main.java", "src/main/java/com/acme/Store.java"), edges)
             self.assertIn(("src/main.cpp", "include/math.hpp"), edges)
 
-            # Design docs indexed
             doc_paths = {d["path"] for d in report["design_docs"]}
             self.assertIn("README.md", doc_paths)
             self.assertIn("docs/adr/0001-storage.md", doc_paths)
@@ -205,13 +189,11 @@ class TestAnalyzeRepo(unittest.TestCase):
             self.assertEqual(gh["hot_files"][0]["path"], "src/core.py")
             self.assertEqual(gh["hot_files"][0]["commits"], 3)
 
-            # Calling ensure_git_exclude twice must remain idempotent and keep git status clean
             self.assertTrue(analyze_repo.ensure_git_exclude(root, ".giterview/"))
             exclude_file = root / ".git" / "info" / "exclude"
             lines = [ln.strip() for ln in exclude_file.read_text(encoding="utf-8").splitlines()]
             self.assertEqual(lines.count(".giterview/"), 1)
 
-            # Creating .giterview/map.md must not pollute git status
             _write(root, ".giterview/map.md", "# Map\n")
             status = _git(root, "status", "--porcelain")
             self.assertEqual(status, "")
@@ -240,7 +222,6 @@ class TestAnalyzeRepo(unittest.TestCase):
                 self.assertEqual(r1["meta"]["source_url"], url)
                 sha1 = r1["meta"]["head_commit"]["sha"]
 
-                # Push a second commit to bare remote and re-run; should pull automatically
                 _git(origin_work, "remote", "add", "origin", str(bare_repo))
                 branch = _git(origin_work, "rev-parse", "--abbrev-ref", "HEAD")
                 _write(origin_work, "main.py", "print('v2')\n")
@@ -343,7 +324,6 @@ class TestAnalyzeRepo(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp) / "priority"
             root.mkdir()
-            # Many benchmark/doc files must not starve src/ under tight max_files
             for i in range(25):
                 _write(root, f"benchmarks/bench_{i}.py", f"x = {i}\n")
                 _write(root, f"docs/page_{i}.md", f"# Doc {i}\n")
@@ -364,7 +344,6 @@ class TestAnalyzeRepo(unittest.TestCase):
             _git(root, "add", ".")
             _git(root, "commit", "-m", "refactor: initial core engine")
 
-            # Simulate promisor remote config to verify tree-only partial-clone fast path
             _git(root, "config", "remote.origin.promisor", "true")
             r_miss = analyze_repo.analyze_repository(
                 str(root), ensure_exclude=True, check_cache_only=True
@@ -374,7 +353,6 @@ class TestAnalyzeRepo(unittest.TestCase):
             self.assertIsNone(r_miss["git_history"]["architecture_commits"][0]["lines_changed"])
             self.assertEqual(r_miss["git_history"]["architecture_commits"][0]["files_changed"], 1)
 
-            # Write valid .giterview/map.md matching HEAD -> check_cache_only should fast-exit
             head_sha = r_miss["meta"]["head_commit"]["sha"]
             _write(
                 root,
@@ -398,11 +376,9 @@ class TestAnalyzeRepo(unittest.TestCase):
             root.mkdir()
             _write(root, "src/safe.py", "OK = True\n")
 
-            # Always verify repo_root containment check across all OSes
             self.assertFalse(analyze_repo.is_safe_repo_file(secret, root))
             self.assertIsNone(analyze_repo.read_text_safely(secret, repo_root=root))
 
-            # Also verify symlink escape when OS permits creating file symlinks
             link_path = root / "README.md"
             try:
                 os.symlink(secret, link_path)

@@ -14,7 +14,6 @@
   .foot .brand { font-size: 30px; }
   .foot .page { margin-left: 18px; color: #475569; }
 
-  /* Card 1: hook */
   .c1-top { left: 100px; top: 78px; display: flex; gap: 12px; font-size: 21px; }
   .c1-h { left: 100px; top: 128px; margin: 0; font-size: 92px; line-height: 1.08; font-weight: 800; letter-spacing: -0.025em; }
   .c1-left { left: 100px; top: 392px; width: 620px; }
@@ -32,7 +31,6 @@
   .mock .btns { display: flex; gap: 10px; font-size: 18px; margin-top: 4px; }
   .mock .btns .reveal { margin-left: auto; }
 
-  /* Card 2: how it works */
   .c-title { left: 100px; top: 78px; }
   .c-title h2 { margin: 10px 0 0; font-size: 64px; line-height: 1.1; font-weight: 800; letter-spacing: -0.02em; }
   .steps { left: 100px; top: 270px; width: 1400px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 40px; }
@@ -52,7 +50,6 @@
   .also { left: 100px; top: 748px; width: 1400px; font-size: 23px; color: var(--muted); }
   .also b { color: #cbd5e1; }
 
-  /* Card 3: real tour UI with callouts */
   .c3-left { left: 90px; top: 78px; width: 470px; }
   .c3-left h2 { margin: 12px 0 30px; font-size: 56px; line-height: 1.1; font-weight: 800; letter-spacing: -0.02em; }
   .c3-list { list-style: none; margin: 0; padding: 0; }
@@ -65,7 +62,6 @@
             color: #0b1220; font-size: 23px; font-weight: 800; box-shadow: 0 0 0 6px rgba(56, 189, 248, 0.25), 0 8px 20px rgba(0, 0, 0, 0.5); }
   .ring { position: absolute; border: 3px solid var(--accent); border-radius: 12px; box-shadow: 0 0 24px rgba(56, 189, 248, 0.45); }
 
-  /* Card 4: grounded */
   .cmp { left: 100px; top: 232px; width: 1400px; display: grid; grid-template-columns: 1fr 1.25fr; border-radius: 16px; overflow: hidden; border: 1px solid #2b3c5a; font-size: 24px; }
   .cmp > div { padding: 13px 24px; border-top: 1px solid #1e2b44; line-height: 1.35; }
   .cmp .h { border-top: 0; font-weight: 700; font-size: 21px; letter-spacing: 0.04em; background: #0a1222; }
@@ -87,7 +83,6 @@
 </head>
 <body>
 
-<!-- 1. Hook -->
 <section class="card-stage stage" data-card="1">
   <div class="c1-top">
     <span class="pill ok"><span class="dot"></span>Free &amp; open source · MIT</span>
@@ -110,7 +105,6 @@
   <div class="foot"><span class="brand">git<span>erview</span></span><span>github.com/bunnyloop7/giterview<span class="page">1/4</span></span></div>
 </section>
 
-<!-- 2. How it works -->
 <section class="card-stage stage" data-card="2">
   <div class="c-title"><div class="label">How it works</div><h2>From install to mock interview in 3 steps</h2></div>
   <div class="steps">
@@ -146,7 +140,6 @@
   <div class="foot"><span class="brand">git<span>erview</span></span><span>github.com/bunnyloop7/giterview<span class="page">2/4</span></span></div>
 </section>
 
-<!-- 3. Real interview UI (unmodified tour snapshot) with callouts -->
 <section class="card-stage stage" data-card="3">
   <div class="c3-left">
     <div class="label">Interactive interview</div>
@@ -166,7 +159,6 @@
   <div class="foot"><span class="brand">git<span>erview</span></span><span>github.com/bunnyloop7/giterview<span class="page">3/4</span></span></div>
 </section>
 
-<!-- 4. Grounded, not guessed -->
 <section class="card-stage stage" data-card="4">
   <div class="c-title"><div class="label">Why not just ask "explain this repo"?</div><h2>Grounded, not guessed.</h2></div>
   <div class="cmp">
@@ -218,7 +210,6 @@
       T.scrollTo(frame, T.docTop(frame, card) - 12);
       var base = stage.getBoundingClientRect();
       var clipBox = clip.getBoundingClientRect();
-      // Markers sit on the window's left edge, level with their target, so they never cover tour text.
       var edge = clipBox.left - base.left - 22;
       function place(r, n) {
         var m = document.createElement("div");
@@ -254,7 +245,6 @@
     });
   }
 
-  // Runs once after load; render.mjs awaits it (and waits for fonts itself).
   var prepared = null;
   window.promoPrepare = function () {
     if (!prepared) {

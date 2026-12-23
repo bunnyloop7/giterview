@@ -1,6 +1,3 @@
-// Helpers that drive the real exported tour (tour-snapshot.html) inside an iframe.
-// The snapshot is unmodified `--export-html` output; we only click its own buttons,
-// scroll it, and turn off CSS transitions so every rendered frame is deterministic.
 (function () {
   "use strict";
 
@@ -36,7 +33,6 @@
 
   function quiz(iframe, id) { return q(iframe, '.quiz-card[data-quiz-id="' + id + '"]'); }
 
-  // Open (never close) a reveal box of an interview card: c1, c2, hint, choices, answer.
   function open(iframe, id, box) {
     var card = quiz(iframe, id);
     var panel = card.querySelector('[data-box="' + box + '"]');
@@ -50,7 +46,6 @@
 
   function scrollTo(iframe, y) { iframe.contentWindow.scrollTo(0, Math.max(0, Math.round(y))); }
 
-  // Document-relative top of an element inside the tour.
   function docTop(iframe, el) { return el.getBoundingClientRect().top + iframe.contentWindow.scrollY; }
 
   function maxScroll(iframe) {
@@ -58,7 +53,6 @@
     return Math.max(0, d.scrollHeight - iframe.contentWindow.innerHeight);
   }
 
-  // Element box in the parent page's coordinates (the iframe is scaled with transform-origin 0 0).
   function rect(iframe, el, scale) {
     var f = iframe.getBoundingClientRect();
     var r = el.getBoundingClientRect();
