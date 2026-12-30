@@ -5902,6 +5902,7 @@ def parse_map_for_html(map_text: str) -> Dict[str, Any]:
         "actual design (answer)": "design",
         "alternatives & tradeoffs": "tradeoffs",
         "failure modes & limits": "failure_modes",
+        "rationale confidence": "confidence",
         "evidence": "evidence",
         "interview progression prompts": "interview",
     }
@@ -5948,6 +5949,7 @@ def parse_map_for_html(map_text: str) -> Dict[str, Any]:
                 "design": [],
                 "tradeoffs": [],
                 "failure_modes": [],
+                "confidence": [],
                 "evidence": [],
                 "interview": {"initial": "", "c1": "", "c2": "", "hint": "", "choices": ""},
                 "other": [],
@@ -6090,6 +6092,7 @@ def render_tour_html(
             f'{_render_block("Actual Design", dec["design"], 1, "field-answer")}'
             f'{_render_block("Alternatives & Tradeoffs", dec["tradeoffs"], 3)}'
             f'{_render_block("Failure Modes & Limits", dec["failure_modes"], 4, "field-warn")}'
+            f'{_render_block("Rationale Confidence", dec["confidence"], 2)}'
             f'{_render_block("Code & Commit Evidence", dec["evidence"], 1, "field-evidence")}'
             "</article>"
         )
@@ -6123,6 +6126,7 @@ def render_tour_html(
         ans_items = (
             _render_block("Actual Design", dec["design"], 1, "field-answer")
             + _render_block("Alternatives & Tradeoffs", dec["tradeoffs"], 1)
+            + _render_block("Rationale Confidence", dec["confidence"], 1)
             + _render_block("Evidence", dec["evidence"], 1, "field-evidence")
         )
         btn_c1 = '<button type="button" class="btn-step" data-toggle="c1">+ Constraint 1</button>' if c1_html else ""

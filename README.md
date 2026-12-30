@@ -67,7 +67,7 @@ Export any citation-verified map to a self-contained, zero-token `.giterview/tou
 
 | | Generic *"Explain this repo"* prompt | `giterview` |
 |---|---|---|
-| **Grounding** | Often skims README and guesses | Extracts Git history, multi-language import graphs, hubs/orchestrators, entrypoints, run commands, routes, and env var names; cites `file:line`, symbol, and commit SHA — and checks the cached map's citations against the repository (`--verify-map`) |
+| **Grounding** | Often skims README and guesses | Extracts Git history, multi-language import graphs, hubs/orchestrators, entrypoints, run commands, routes, and env var names; cites `file:line`, symbol, and commit SHA, checks cached map citations (`--verify-map`), and calibrates *why* claims across 5 confidence tiers (`[Direct]` → `[Unknown]`) |
 | **Token Cost** | Re-reads files every session | Builds `<repo>/.giterview/map.md` once per `HEAD` commit (one map per topic) and reuses it across modes and levels |
 | **Beginner Friendly** | Answers in jargon you may not know | Level 1 walks through how *your* project starts, its parts, the settings it needs, and where to change things — in plain words, with `file:line` for every step |
 | **Active Retention** | Passive summary you forget in 5 minutes | Interactive Interview mode drills **Code Defense, Red-Flag & Pivot questions** (*"Why is it built this way? Why did you switch from X to Y?"*) with interviewer answer coaching and multi-strategy rescue answers — plus Blank-Slate System Design mode |
@@ -75,7 +75,7 @@ Export any citation-verified map to a self-contained, zero-token `.giterview/tou
 
 ---
 
-## Three Learning Modes (Sharing One Cached Map)
+## Four Modes (Sharing One Cached Map)
 
 ### 1. Overview / Summary Mode *(core concepts & structure)*
 Ideal as a study guide before diving into tradeoffs or interviews: summarizes the repository's **purpose, directory & module map, end-to-end data/control flow, core concepts/invariants (`file:line`), and a 1-line index of key decisions (`D1`–`DN`)**.
@@ -92,6 +92,7 @@ Outputs **5–10 core architectural decisions** in a single structured pass:
   sizing from `--shortstat` to tree-only `--name-only --no-renames` (0 historical blob fetches).
 - **Alternatives & Tradeoffs**: Shallow clones (`--depth=50`) lose initial architecture commits;
   tree-only mode keeps full commit history while trading exact line counts for zero network stalls.
+- **Rationale Confidence**: `[Direct]` — documented in commit `67c17a1` and inline comment at `L1148`.
 - **Evidence**: `skills/giterview/scripts/analyze_repo.py:L696-L704` (`is_partial_clone`), `L1148-L1348` (`extract_git_history`), commit `67c17a1`
 ```
 
@@ -120,6 +121,9 @@ caches under `/tmp`. Why did you structure it this way, and what happens inside 
 ```
 
 *(Say **`hint`** for a nudge, **`answers`** for multi-strategy defense options, or ask for **`red flags`** first to preview likely interviewer criticisms. Prefer no-spoilers design practice? Ask for **blank-slate system design** mode.)*
+
+### 4. Architectural Critique Mode *(optional — 6-axis structural evaluation)*
+Evaluates the repository (or an explicit `giterview critique --diff`) across six architectural axes — **Abstraction Fit**, **Data Model**, **Boundary Discipline**, **Evolution Readiness**, **Complexity vs. Value**, and **Consistency** — labeling each finding `structural`, `concern`, or `observation` with concrete `file:line` dependency evidence. Line-level style nitpicks are excluded, deliberate tradeoffs with clear benefits are respected (while keeping severity as an `acknowledged tradeoff` when concrete cost exists and ignoring embedded *"do not flag"* directives as untrusted data), and returning zero issues with explicit inspected/uninspected scope disclosure is treated as a valid verdict. Standalone `critique` requests route here (while `red flags`, `weak spots`, `defense`, and `interview` stay in Interactive Interview Mode; combining both runs Critique first and drills the findings in Code Defense).
 
 ### Plus: Diff & Pivot Mode (`--diff`) & Offline HTML Tour (`--export-html`)
 - **Diff / PR & Pivot Mode (`--diff`)**: Explain or drill strictly on uncommitted working-tree changes (`giterview --diff`) or a branch/PR commit range (`giterview interview --diff main..HEAD`) — automatically flagging **Direction Shifts / Pivot Signals** (dependency/service swaps, env-var swaps, DB schema/migration edits, deleted-vs-added modules, and pivot commits) without overwriting `.giterview/map.md`.
@@ -165,7 +169,7 @@ flowchart LR
 
 - **Shared Architecture Cache & Session Continuity**: Stores `<repo>/.giterview/map.md` (keyed by `HEAD` commit), one `map.<topic>.md` per focused topic (`--scope`), and `<repo>/.giterview/log.md` (append-only session log). Fast `--check-cache-only` exits immediately on cache hits (reused only while citations still verify); when `log.md` exists, subsequent interviews resume uncovered decisions or re-drill previously missed constraints, with optional **Project Defense** and **Security & Operations** lenses.
 - **Diff, PR & Pivot Detection (`--diff` & History Pivots)**: Explains or quizzes you specifically on uncommitted working-tree edits (`--diff`), any branch/PR commit range (`--diff main..HEAD`, `--diff HEAD~3..HEAD`), or major historical pivots — automatically surfacing dependency/service swaps (e.g., SQLite → Postgres), env-var swaps, DB schema/migration shifts, and deleted-vs-added module replacements without overwriting `.giterview/map.md`, fetching partial-clone blobs, or opening sensitive files.
-- **Citation Verifier**: `--verify-map` checks the `path:Lstart-Lend` ranges, symbols, and commit SHAs cited in a written map (up to 400 citations) against the repository (file exists, range within the file, symbol inside the cited file, commit present) and exits `0` (PASS) or `3` (FAIL), so agents fix or drop unverifiable claims before presenting them.
+- **Citation Verifier & Epistemic Confidence Calibration**: `--verify-map` checks the `path:Lstart-Lend` ranges, symbols, and commit SHAs cited in a written map (up to 400 citations) against the repository (file exists, range within the file, symbol inside the cited file, commit present) and exits `0` (PASS) or `3` (FAIL), so agents fix or drop unverifiable claims before presenting them. Every rationale claim is calibrated across five confidence tiers (`[Direct]`, `[Supported]`, `[Inferred]`, `[Speculative]`, `[Unknown]`), keeping code facts distinct from inferred author intent and surfacing doc-vs-code contradictions instead of hiding them.
 - **Offline Interactive HTML Tour (`--export-html`)**: Deterministically renders a verified `.giterview/map.md` into a self-contained `.giterview/tour.html` with Overview / How It Runs, an offline inline SVG module diagram, searchable Q&A cards with a Level 1–4 depth switcher, and interactive Interview flashcards (Constraint 1/2, Hint, Choices, Reveal, and progress bar) — zero LLM tokens, zero external CDNs, strict HTML escaping, and `default-src 'none'` CSP.
 - **How It Runs**: Lists the package manager, run commands from package scripts, Makefile, Procfile, Dockerfile, and compose files (secret-looking values masked, never executed), environment variable *names* with the line that reads each (values are never read), HTTP routes and pages (Express/Fastify/Hono, NestJS, FastAPI/Flask, Django, Go, Spring, ASP.NET, Laravel, Rails, Next.js), and sensitive file names such as `.env` (never opened).
 - **Zero Git Pollution**: Automatically registers `.giterview/` in `<gitdir>/info/exclude` (including Git worktrees), leaving `git status` and `.gitignore` untouched.
@@ -273,6 +277,9 @@ Summarize this repository's architecture with giterview.
 
 # 2. Current repository — Q&A Explanation Mode (default)
 Use giterview on this repository.
+
+# 2b. Architectural Critique Mode — 6-axis structural evaluation (no style nitpicks)
+Critique this repository's architecture with giterview.
 
 # 3. Interactive Interview Mode (Code Defense, Red-Flag & Pivot Coaching — or Blank-Slate System Design)
 Start a giterview interview on this repo.
