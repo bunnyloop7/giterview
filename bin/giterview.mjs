@@ -339,6 +339,7 @@ function printHelp() {
   giterview                                (대상·모드·난이도·문항 수 대화형 선택)
   giterview로 이 저장소 핵심 요약해줘      (핵심 요약 / 구조 정리 모드)
   giterview로 이 저장소 설명해줘           (Q&A 해설 모드)
+  giterview로 이 저장소 아키텍처 비평해줘  (구조 비평 모드 — 6축 아키텍처 진단)
   giterview 면접 모드 시작해줘             (인터랙티브 면접 모드)
   giterview 입문 레벨로 내 프로젝트 설명해줘 (난이도 1 입문 · 2 기본 · 3 심화 · 4 전문가)
   giterview https://github.com/owner/repo  (원격 Git 저장소 분석)
@@ -374,6 +375,7 @@ CLI 예시:
   giterview                                (対象・モード・難易度・問題数を対話形式で選択)
   giterview でこのリポジトリを要約して     (概要・要点まとめモード)
   giterview でこのリポジトリを説明して     (Q&A 解説モード)
+  giterview でこのリポジトリを構造批評して (アーキテクチャ批評モード — 6軸構造診断)
   giterview 面接モードを始めて             (対話型面接モード)
   giterview 入門レベルで私のプロジェクトを説明して (難易度 1 入門・2 基本・3 応用・4 専門家)
   giterview https://github.com/owner/repo  (リモート Git リポジトリ解析)
@@ -409,6 +411,7 @@ CLI 例:
   giterview                                （交互式选择目标、模式、难度与题数）
   用 giterview 总结这个仓库的核心结构      （核心概览 / 结构总结模式）
   用 giterview 讲解这个仓库的架构          （Q&A 讲解模式）
+  用 giterview 评析这个仓库的架构          （架构评析模式 — 6 维结构诊断）
   用 giterview 开始面试模式                （互动面试模式）
   用 giterview 入门级讲解我的项目怎么运行  （难度 1 入门 · 2 基础 · 3 深入 · 4 专家）
   giterview https://github.com/owner/repo  （分析远程 Git 仓库）
@@ -444,6 +447,7 @@ Ejemplos en el chat del agente:
   giterview                                (Selector interactivo de destino, modo, nivel y cantidad)
   Resume este repo con giterview           (Modo Resumen / Conceptos clave)
   Explica este repo con giterview          (Modo Q&A)
+  Haz una crítica de arquitectura con giterview (Modo Crítica de arquitectura — 6 ejes)
   Inicia una entrevista con giterview      (Modo Entrevista interactiva)
   Explica cómo funciona mi proyecto con giterview nivel 1 (Niveles: 1 principiante · 2 básico · 3 avanzado · 4 experto)
   giterview https://github.com/owner/repo  (Analizar repositorio Git remoto)
@@ -479,6 +483,7 @@ Exemplos no chat do agente:
   giterview                                (Seletor interativo de alvo, modo, nível e quantidade)
   Resuma este repo com giterview           (Modo Resumo / Conceitos principais)
   Explique este repo com giterview         (Modo Q&A)
+  Faça uma crítica de arquitetura com giterview (Modo Crítica de arquitetura — 6 eixos)
   Inicie uma entrevista com giterview      (Modo Entrevista interativa)
   Explique como meu projeto funciona com giterview nível 1 (Níveis: 1 iniciante · 2 básico · 3 avançado · 4 especialista)
   giterview https://github.com/owner/repo  (Analisar repositório Git remoto)
@@ -514,6 +519,7 @@ Beispiele im Agenten-Chat:
   giterview                                (Interaktive Auswahl von Ziel, Modus, Stufe & Anzahl)
   Fasse dieses Repo mit giterview zusammen (Überblick- / Konzept-Modus)
   Erkläre dieses Repo mit giterview        (Q&A-Erklärungsmodus)
+  Erstelle eine Architekturkritik mit giterview (Architekturkritik-Modus — 6 Achsen)
   Starte ein giterview Interview           (Interaktiver Interview-Modus)
   Erkläre mit giterview Stufe 1, wie mein Projekt läuft (Stufen: 1 Einsteiger · 2 Grundlagen · 3 Vertiefung · 4 Experte)
   giterview https://github.com/owner/repo  (Remote-Git-Repository analysieren)
@@ -549,6 +555,7 @@ Exemples dans le chat de l'agent :
   giterview                                (Sélecteur interactif de cible, mode, niveau et nombre)
   Résume ce dépôt avec giterview           (Mode Vue d'ensemble / Synthèse)
   Explique ce dépôt avec giterview         (Mode Q&A)
+  Fais une critique d'architecture avec giterview (Mode Critique d'architecture — 6 axes)
   Lance un entretien avec giterview        (Mode Entretien interactif)
   Explique comment mon projet fonctionne avec giterview niveau 1 (Niveaux : 1 débutant · 2 base · 3 avancé · 4 expert)
   giterview https://github.com/owner/repo  (Analyser un dépôt Git distant)
@@ -585,6 +592,7 @@ Agent Chat Examples:
   giterview                                (Interactive target, mode, level & count chooser)
   Summarize this repo with giterview       (Overview / Summary mode)
   Use giterview on this repository         (Q&A Explanation mode)
+  Critique this repo's architecture with giterview (Architectural Critique mode — 6-axis rubric)
   Start a giterview interview              (Interactive Interview mode)
   Explain how my project runs with giterview level 1 (Levels: 1 beginner · 2 basic · 3 in-depth · 4 expert)
   giterview https://github.com/owner/repo  (Analyze remote Git repository)
